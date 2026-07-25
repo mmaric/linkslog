@@ -2,7 +2,10 @@
 
 A personal golf score and handicap tracker that runs locally in your browser. No accounts, no cloud, no subscriptions — your data stays on your machine.
 
-![Linkslog screenshot](https://raw.githubusercontent.com/mmaric/linkslog/main/screenshot.png)
+<p float="left">
+  <img src="https://raw.githubusercontent.com/mmaric/linkslog/main/screenshot-dashboard.png" width="48%" alt="Dashboard — handicap index, recent rounds, and trends" />
+  <img src="https://raw.githubusercontent.com/mmaric/linkslog/main/screenshot-course.png" width="48%" alt="Course detail — your stats, scoring distribution, and scorecard" />
+</p>
 
 ## Features
 
