@@ -378,4 +378,63 @@ const COURSES = [
       },
     ],
   },
+
+  {
+    id: 'standrewsvalley',
+    name: "St. Andrew's Valley Golf Club",
+    location: 'Aurora, ON',
+    par: 72,
+    holes: [
+      {n:1,  par:4, si:12},
+      {n:2,  par:5, si:11},
+      {n:3,  par:4, si:4},
+      {n:4,  par:3, si:14},
+      {n:5,  par:4, si:8},
+      {n:6,  par:3, si:9},
+      {n:7,  par:4, si:10},
+      {n:8,  par:4, si:2},
+      {n:9,  par:5, si:17},
+      {n:10, par:5, si:5},
+      {n:11, par:3, si:16},
+      {n:12, par:4, si:13},
+      {n:13, par:4, si:7},
+      {n:14, par:5, si:3},
+      {n:15, par:3, si:15},
+      {n:16, par:5, si:6},
+      {n:17, par:3, si:18},
+      {n:18, par:4, si:1},
+    ],
+    tees: [
+      {
+        id: 'green', name: 'Green', color: '#166534',
+        rating: 75.7, slope: 139,
+        yards: [365,530,425,187,403,222,393,468,505,575,214,366,368,575,175,602,181,478],
+      },
+      {
+        id: 'gold', name: 'Gold', color: '#d97706',
+        rating: 74.2, slope: 135,
+        yards: [350,520,411,179,359,212,380,454,489,562,193,353,344,554,167,576,171,443],
+      },
+      {
+        id: 'blue', name: 'Blue', color: '#3b82f6',
+        rating: 72.5, slope: 131,
+        yards: [324,515,402,171,347,195,368,431,466,556,165,335,325,530,159,560,153,420],
+      },
+      {
+        id: 'white', name: 'White', color: '#d1d5db',
+        rating: 70.6, slope: 128,
+        yards: [298,492,370,159,334,173,353,403,430,531,145,315,315,515,134,529,129,404],
+      },
+      {
+        id: 'red', name: 'Red', color: '#dc2626',
+        rating: 67.8, slope: 118,
+        yards: [242,438,338,102,314,132,331,351,414,496,110,272,306,478,116,478,106,361],
+      },
+      {
+        id: 'silver', name: 'Silver', color: '#94a3b8',
+        rating: 64.0, slope: 112,
+        yards: [165,323,287,99,253,126,269,304,368,425,104,266,298,443,112,366,100,299],
+      },
+    ],
+  },
 ];
