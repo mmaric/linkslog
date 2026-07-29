@@ -124,7 +124,7 @@ function mkLineChart(canvasId, labels, data, color, unit = '') {
   });
 }
 
-function mkBarChart(canvasId, labels, data, color) {
+function mkBarChart(canvasId, labels, data, color, fullLabels) {
   const ctx = document.getElementById(canvasId);
   if (!ctx) return;
   _charts[canvasId] = new Chart(ctx, {
@@ -136,9 +136,19 @@ function mkBarChart(canvasId, labels, data, color) {
     options: {
       ...CHART_DEFAULTS,
       indexAxis: 'y',
+      plugins: {
+        ...CHART_DEFAULTS.plugins,
+        tooltip: {
+          ...CHART_DEFAULTS.plugins.tooltip,
+          callbacks: {
+            title: ctx => (fullLabels || []).length ? fullLabels[ctx[0].dataIndex] : ctx[0].label,
+            label: ctx => ` Avg ${ctx.parsed.x}`,
+          },
+        },
+      },
       scales: {
         x: CHART_DEFAULTS.scales.x,
-        y: { grid: { display: false }, ticks: { color: '#94a3b8', font: { size: 12 } } },
+        y: { grid: { display: false }, ticks: { color: '#94a3b8', font: { size: 11 } } },
       },
     },
   });
@@ -268,7 +278,19 @@ function renderDashboard() {
   });
   const cNames = Object.keys(courseScores);
   const cAvgs  = cNames.map(n => +(courseScores[n].reduce((a,b)=>a+b,0)/courseScores[n].length).toFixed(1));
-  mkBarChart('chart-score', cNames.map(n => n.split(' ')[0]), cAvgs, 'rgba(34,197,94,0.7)');
+  // Wrap long names to two lines for the Y-axis; full name goes to tooltip
+  const wrapLabel = name => {
+    const words = name.split(' ');
+    const lines = [];
+    let cur = '';
+    for (const w of words) {
+      if ((cur ? cur + ' ' + w : w).length <= 14) { cur = cur ? cur + ' ' + w : w; }
+      else { if (cur) lines.push(cur); cur = w; }
+    }
+    if (cur) lines.push(cur);
+    return lines.length > 1 ? lines : lines[0];
+  };
+  mkBarChart('chart-score', cNames.map(wrapLabel), cAvgs, 'rgba(34,197,94,0.7)', cNames);
 
   // Chart 3: FIR %
   const firData = rounds.filter(r => r.firPct !== null)
