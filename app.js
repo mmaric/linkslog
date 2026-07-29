@@ -271,26 +271,35 @@ function renderDashboard() {
   );
 
   // Chart 2: Avg score by course (bar)
+  // Collect scores and most-recent date per course
   const courseScores = {};
+  const courseLatest = {};
   rounds.forEach(r => {
     if (!courseScores[r.courseName]) courseScores[r.courseName] = [];
     courseScores[r.courseName].push(r.totalScore);
-  });
-  const cNames = Object.keys(courseScores);
-  const cAvgs  = cNames.map(n => +(courseScores[n].reduce((a,b)=>a+b,0)/courseScores[n].length).toFixed(1));
-  // Wrap long names to two lines for the Y-axis; full name goes to tooltip
-  const wrapLabel = name => {
-    const words = name.split(' ');
-    const lines = [];
-    let cur = '';
-    for (const w of words) {
-      if ((cur ? cur + ' ' + w : w).length <= 14) { cur = cur ? cur + ' ' + w : w; }
-      else { if (cur) lines.push(cur); cur = w; }
+    if (!courseLatest[r.courseName] || r.date > courseLatest[r.courseName]) {
+      courseLatest[r.courseName] = r.date;
     }
-    if (cur) lines.push(cur);
-    return lines.length > 1 ? lines : lines[0];
+  });
+  // Sort by most recently played, cap at 10
+  const cNames = Object.keys(courseScores)
+    .sort((a, b) => courseLatest[b].localeCompare(courseLatest[a]))
+    .slice(0, 10);
+  const cAvgs = cNames.map(n => +(courseScores[n].reduce((a,b)=>a+b,0)/courseScores[n].length).toFixed(1));
+
+  // Short single-line label: strip generic suffixes, keep first 3 words
+  const shortenLabel = name => {
+    const stripped = name
+      .replace(/\s+(Golf\s*&\s*Country\s*Club|Golf\s+and\s+Country\s+Club|Golf\s+Club|Golf\s+Course|Golf\s+Links|Golf\s+Resort|Golf\s+Centre|Country\s+Club|Golf)\s*$/gi, '')
+      .trim();
+    return stripped.split(/\s+/).slice(0, 3).join(' ');
   };
-  mkBarChart('chart-score', cNames.map(wrapLabel), cAvgs, 'rgba(34,197,94,0.7)', cNames);
+
+  // Set dynamic height before rendering (48px per bar, 80px minimum)
+  const scoreWrap = document.getElementById('chart-score')?.parentElement;
+  if (scoreWrap) scoreWrap.style.height = Math.max(80, cNames.length * 48) + 'px';
+
+  mkBarChart('chart-score', cNames.map(shortenLabel), cAvgs, 'rgba(34,197,94,0.7)', cNames);
 
   // Chart 3: FIR %
   const firData = rounds.filter(r => r.firPct !== null)
