@@ -191,13 +191,12 @@ function renderDashboard() {
   const recentRounds = [...rounds].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 5);
 
   el.innerHTML = `
-    <div class="dash-page-header">
-      <div class="dash-logo">⛳ Linkslog</div>
-      <div class="dash-avatar">M</div>
-    </div>
-
     <div class="dash-hero">
-      <div class="dash-hcp-label">Handicap index</div>
+      <div class="dash-page-header">
+        <div class="dash-logo">⛳ Linkslog</div>
+        <div class="dash-avatar">M</div>
+      </div>
+      <div class="dash-hcp-label">Handicap Index</div>
       ${hcpDisplay}
       <div class="dash-hcp-sub">${hcpSub}</div>
       ${trendHtml}
@@ -861,182 +860,240 @@ function roundCard(r) {
   `;
 }
 
+let _roundModalId = null;
+
 function openRoundModal(id) {
+  _roundModalId = id;
+  const dlg = document.querySelector('.modal-dialog');
+  dlg.classList.add('rd-round-modal');
+  dlg.style.maxWidth = '';
+  renderRoundModal(id, 'scorecard');
+  openModal();
+}
+
+function switchRoundTab(tab) {
+  renderRoundModal(_roundModalId, tab);
+}
+
+function renderRoundModal(id, tab) {
   const r = state.rounds.find(x => x.id === id);
   if (!r) return;
-
-  const stats   = getRoundStats(r.holes);
-  const vpClass = r.vsPar > 0 ? 'vspar-over' : r.vsPar < 0 ? 'vspar-under' : 'vspar-even';
-  const typeLabel = { full: '18 Holes', front9: 'Front 9', back9: 'Back 9' }[r.roundType] || '18 Holes';
-
-  // Build horizontal scorecard
+  const stats = getRoundStats(r.holes);
   const front = r.holes.filter(h => h.n <= 9);
   const back  = r.holes.filter(h => h.n >= 10);
-  const isFull = r.roundType === 'full';
-  const holes = isFull ? [...front, ...back] : r.holes;
+  const isFull = back.length > 0;
 
-  function subPar(hs)   { return hs.reduce((s,h) => s + h.par, 0); }
-  function subScore(hs) { return hs.reduce((s,h) => s + (h.score||0), 0); }
-  function subPutts(hs) { return hs.reduce((s,h) => s + (h.putts||0), 0); }
-
-  // FIR stats
-  const firEligible = holes.filter(h => h.par !== 3 && (h.fir === true || h.fir === false));
-  const firHitCount = firEligible.filter(h => h.fir === true).length;
-  const firTotalCount = holes.filter(h => h.par !== 3).length;
-  const firStr = firTotalCount > 0
-    ? `${firHitCount}/${firTotalCount}${stats.firPct !== null ? ' ('+stats.firPct+'%)' : ''}`
-    : '—';
-
-  // GIR stats (auto-calculated: shots to green = score - putts; GIR if ≤ par - 2)
-  const girStr = stats.girTotal > 0
-    ? `${stats.girHit}/${stats.girTotal} (${stats.girPct}%)`
-    : '—';
-
-  // Build table rows for a set of holes plus a subtotal cell
-  function buildRows(frontHoles, backHoles) {
-    function cells(hs, fn) { return hs.map(fn).join(''); }
-
-    function parCells(hs) {
-      return cells(hs, h => `<td class="text-muted">${h.par}</td>`);
-    }
-    function scoreCells(hs) {
-      return cells(hs, h => {
-        const cls = scoreClass(h.score, h.par);
-        return `<td><span class="score-pill sc-${cls}">${h.score}</span></td>`;
-      });
-    }
-    function puttsCells(hs) {
-      return cells(hs, h => `<td>${h.putts||0}</td>`);
-    }
-    function firCells(hs) {
-      return cells(hs, h => {
-        if (h.par === 3) return `<td class="text-muted">—</td>`;
-        if (h.fir === true)  return `<td class="text-green">✓</td>`;
-        if (h.fir === false) return `<td class="text-red">✗</td>`;
-        return `<td class="text-muted">—</td>`;
-      });
-    }
-    function hGir(h) {
-      if (!h.score || h.putts === null || h.putts === undefined) return null;
-      return (h.score - h.putts) <= (h.par - 2);
-    }
-    function girCells(hs) {
-      return cells(hs, h => {
-        const g = hGir(h);
-        if (g === true)  return `<td class="text-green">✓</td>`;
-        if (g === false) return `<td class="text-red">✗</td>`;
-        return `<td class="text-muted">—</td>`;
-      });
-    }
-    function subFirLabel(hs) {
-      const elig = hs.filter(h => h.par !== 3);
-      const hit  = elig.filter(h => h.fir === true).length;
-      const tracked = hs.filter(h => h.par !== 3 && (h.fir === true || h.fir === false));
-      return tracked.length > 0 ? `${hit}/${elig.length}` : '—';
-    }
-    function subGirLabel(hs) {
-      const tracked = hs.filter(h => hGir(h) !== null);
-      const hit = tracked.filter(h => hGir(h) === true).length;
-      return tracked.length > 0 ? `${hit}/${tracked.length}` : '—';
-    }
-
-    if (backHoles) {
-      // Full 18: front | Out | back | In | Total
-      const totalPar   = subPar(frontHoles)   + subPar(backHoles);
-      const totalScore = subScore(frontHoles) + subScore(backHoles);
-      const totalPutts = subPutts(frontHoles) + subPutts(backHoles);
-      const totalVpCls = (totalScore-totalPar)>0?'text-red':(totalScore-totalPar)<0?'text-green':'text-muted';
-      const outVpCls   = (subScore(frontHoles)-subPar(frontHoles))>0?'text-red':(subScore(frontHoles)-subPar(frontHoles))<0?'text-green':'text-muted';
-      const inVpCls    = (subScore(backHoles)-subPar(backHoles))>0?'text-red':(subScore(backHoles)-subPar(backHoles))<0?'text-green':'text-muted';
-
-      return `
-        <tr><td class="sc-lbl">Par</td>${parCells(frontHoles)}<td class="sc-sub text-muted">${subPar(frontHoles)}</td>${parCells(backHoles)}<td class="sc-sub text-muted">${subPar(backHoles)}</td><td class="sc-sub text-muted">${totalPar}</td></tr>
-        <tr><td class="sc-lbl">Score</td>${scoreCells(frontHoles)}<td class="sc-sub ${outVpCls}">${subScore(frontHoles)}</td>${scoreCells(backHoles)}<td class="sc-sub ${inVpCls}">${subScore(backHoles)}</td><td class="sc-sub ${totalVpCls}">${totalScore}</td></tr>
-        <tr><td class="sc-lbl">Putts</td>${puttsCells(frontHoles)}<td class="sc-sub">${subPutts(frontHoles)}</td>${puttsCells(backHoles)}<td class="sc-sub">${subPutts(backHoles)}</td><td class="sc-sub">${totalPutts}</td></tr>
-        <tr><td class="sc-lbl">FIR</td>${firCells(frontHoles)}<td class="sc-sub">${subFirLabel(frontHoles)}</td>${firCells(backHoles)}<td class="sc-sub">${subFirLabel(backHoles)}</td><td class="sc-sub">${firStr}</td></tr>
-        <tr><td class="sc-lbl">GIR</td>${girCells(frontHoles)}<td class="sc-sub">${subGirLabel(frontHoles)}</td>${girCells(backHoles)}<td class="sc-sub">${subGirLabel(backHoles)}</td><td class="sc-sub">${girStr}</td></tr>
-      `;
-    } else {
-      // 9-hole
-      const hs = frontHoles;
-      const vpCls = (subScore(hs)-subPar(hs))>0?'text-red':(subScore(hs)-subPar(hs))<0?'text-green':'text-muted';
-      return `
-        <tr><td class="sc-lbl">Par</td>${parCells(hs)}<td class="sc-sub text-muted">${subPar(hs)}</td></tr>
-        <tr><td class="sc-lbl">Score</td>${scoreCells(hs)}<td class="sc-sub ${vpCls}">${subScore(hs)}</td></tr>
-        <tr><td class="sc-lbl">Putts</td>${puttsCells(hs)}<td class="sc-sub">${subPutts(hs)}</td></tr>
-        <tr><td class="sc-lbl">FIR</td>${firCells(hs)}<td class="sc-sub">${subFirLabel(hs)}</td></tr>
-        <tr><td class="sc-lbl">GIR</td>${girCells(hs)}<td class="sc-sub">${subGirLabel(hs)}</td></tr>
-      `;
-    }
-  }
-
-  let tableHTML;
-  if (isFull) {
-    const frontHdrs = front.map(h => `<th>${h.n}</th>`).join('');
-    const backHdrs  = back.map(h => `<th>${h.n}</th>`).join('');
-    tableHTML = `
-      <div style="overflow-x:auto">
-        <table class="sc-traditional">
-          <thead>
-            <tr><th class="sc-lbl">Hole</th>${frontHdrs}<th class="sc-sub">Out</th>${backHdrs}<th class="sc-sub">In</th><th class="sc-sub">Tot</th></tr>
-          </thead>
-          <tbody>${buildRows(front, back)}</tbody>
-        </table>
-      </div>`;
-  } else {
-    const hdrs = r.holes.map(h => `<th>${h.n}</th>`).join('');
-    tableHTML = `
-      <div style="overflow-x:auto">
-        <table class="sc-traditional">
-          <thead>
-            <tr><th class="sc-lbl">Hole</th>${hdrs}<th class="sc-sub">Tot</th></tr>
-          </thead>
-          <tbody>${buildRows(r.holes, null)}</tbody>
-        </table>
-      </div>`;
-  }
-
-  document.querySelector('.modal-dialog').style.maxWidth = '900px';
-  document.getElementById('modal-body').innerHTML = `
-    <div class="modal-title">${r.courseName}</div>
-    <div class="text-dim text-sm mb-16">${fmtDate(r.date)} · ${r.teeName} tees · ${typeLabel} · ${r.courseRating}/${r.slope}</div>
-
-    <div class="review-grid mb-16">
-      <div class="review-stat">
-        <div class="review-stat-val">${r.totalScore}</div>
-        <div class="review-stat-lbl">Score</div>
+  const subLine = `${r.courseName.toUpperCase()} · ${r.teeName.toUpperCase()} · ${fmtDate(r.date).toUpperCase()}`;
+  const vsParSign = r.vsPar > 0 ? '+' : '';
+  const header = `
+    <div class="rd-header">
+      <div class="rd-header-sub">${subLine}</div>
+      <div class="rd-header-row">
+        <div>
+          <div class="rd-header-score">${r.totalScore}<span class="rd-header-vspar"> ${vsParSign}${r.vsPar}</span></div>
+          <div class="rd-header-lbl">GROSS / VS PAR</div>
+        </div>
+        <div style="text-align:right">
+          <div class="rd-header-diff">${r.scoreDifferential > 0 ? '+' : ''}${r.scoreDifferential}</div>
+          <div class="rd-header-lbl">DIFFERENTIAL</div>
+        </div>
       </div>
-      <div class="review-stat">
-        <div class="review-stat-val ${vpClass}">${fmtVsPar(r.vsPar)}</div>
-        <div class="review-stat-lbl">vs Par</div>
-      </div>
-      <div class="review-stat">
-        <div class="review-stat-val text-gold">${r.scoreDifferential}</div>
-        <div class="review-stat-lbl">Differential</div>
-      </div>
-      <div class="review-stat">
-        <div class="review-stat-val">${r.totalPutts || 0}</div>
-        <div class="review-stat-lbl">Putts</div>
-      </div>
-      <div class="review-stat">
-        <div class="review-stat-val">${firStr}</div>
-        <div class="review-stat-lbl">FIR</div>
-      </div>
-      <div class="review-stat">
-        <div class="review-stat-val">${girStr}</div>
-        <div class="review-stat-lbl">GIR</div>
-      </div>
-    </div>
+    </div>`;
 
-    ${tableHTML}
+  const tabBar = `
+    <div class="rd-tabbar">
+      ${['scorecard','stats','targets'].map(t => `
+        <button class="rd-tab${tab===t?' active':''}" onclick="switchRoundTab('${t}')">
+          ${t.charAt(0).toUpperCase()+t.slice(1)}
+        </button>`).join('')}
+    </div>`;
 
-    <div style="margin-top:24px; display:flex; gap:10px; justify-content:flex-end">
-      <button class="btn btn-danger" onclick="deleteRound('${r.id}')">Delete Round</button>
+  let content = '';
+  if (tab === 'scorecard') content = rdScorecard(r, front, back, isFull, stats);
+  else if (tab === 'stats')   content = rdStats(r, stats);
+  else                        content = rdTargets(r);
+
+  const footer = `
+    <div class="rd-footer">
+      <button class="btn btn-danger" onclick="deleteRound('${r.id}')">Delete</button>
       <button class="btn btn-primary" onclick="openRoundEditor('${r.id}')">Edit Round</button>
-    </div>
-  `;
+    </div>`;
 
-  openModal();
+  document.getElementById('modal-body').innerHTML =
+    header + tabBar + `<div class="rd-content">${content}</div>` + footer;
+}
+
+// ── Scorecard tab ───────────────────────────────────────────
+function rdScorecard(r, front, back, isFull, stats) {
+  function pillCls(score, par) {
+    if (!score) return 'rd-pill-empty';
+    const d = score - par;
+    if (d <= -2) return 'rd-pill-eagle';
+    if (d === -1) return 'rd-pill-birdie';
+    if (d ===  0) return 'rd-pill-par';
+    if (d ===  1) return 'rd-pill-bogey';
+    return 'rd-pill-double';
+  }
+
+  function nineCard(label, holes, outLabel) {
+    const total = holes.reduce((s,h) => s + (h.score||0), 0);
+    const nums  = holes.map(h => `<div class="rd-hole-num">${h.n}</div>`).join('') +
+                  `<div class="rd-hole-num-out">${outLabel}</div>`;
+    const pills = holes.map(h =>
+      `<div class="rd-pill ${pillCls(h.score, h.par)}">${h.score || '—'}</div>`
+    ).join('') + `<div class="rd-out-total">${total}</div>`;
+    return `
+      <div class="rd-card">
+        <div class="rd-card-title">${label}</div>
+        <div class="rd-hole-grid">${nums}${pills}</div>
+      </div>`;
+  }
+
+  const frontCard = nineCard('Front 9', front, 'OUT');
+  const backCard  = isFull ? nineCard('Back 9', back, 'IN') : '';
+
+  const legend = `
+    <div class="rd-legend">
+      <span class="rd-leg"><span class="rd-leg-dot" style="background:#8B5CF6"></span>Eagle−</span>
+      <span class="rd-leg"><span class="rd-leg-dot" style="background:#2F86EB"></span>Birdie</span>
+      <span class="rd-leg"><span class="rd-leg-dot" style="background:#EDF0F2;outline:1px solid #ccc"></span>Par</span>
+      <span class="rd-leg"><span class="rd-leg-dot" style="background:#F6C453"></span>Bogey</span>
+      <span class="rd-leg"><span class="rd-leg-dot" style="background:#EF5A5A"></span>Double+</span>
+    </div>`;
+
+  return frontCard + backCard + legend;
+}
+
+// ── Stats tab ───────────────────────────────────────────────
+function rdStats(r, stats) {
+  let eagles=0, birdies=0, pars=0, bogeys=0, doubles=0;
+  for (const h of r.holes) {
+    if (!h.score) continue;
+    const d = h.score - h.par;
+    if (d <= -2) eagles++;
+    else if (d === -1) birdies++;
+    else if (d ===  0) pars++;
+    else if (d ===  1) bogeys++;
+    else doubles++;
+  }
+
+  // Donut: stack conic-gradient segments
+  const total = eagles+birdies+pars+bogeys+doubles || 1;
+  let deg = 0;
+  const seg = (n, color) => {
+    if (n === 0) return '';
+    const d = n/total*360;
+    const s = `${color} ${deg.toFixed(1)}deg ${(deg+d).toFixed(1)}deg`;
+    deg += d;
+    return s;
+  };
+  const segs = [
+    seg(eagles+birdies, '#2F86EB'),
+    seg(pars,           '#21A66C'),
+    seg(bogeys,         '#F6C453'),
+    seg(doubles,        '#EF5A5A'),
+  ].filter(Boolean).join(',');
+  const donut = `conic-gradient(${segs})`;
+
+  // Averages
+  const allR = state.rounds;
+  const yourAvg = allR.length ? (allR.reduce((s,x)=>s+x.totalScore,0)/allR.length).toFixed(1) : '—';
+  const crsR = allR.filter(x => x.courseId === r.courseId);
+  const crsAvg = crsR.length ? (crsR.reduce((s,x)=>s+x.totalScore,0)/crsR.length).toFixed(1) : '—';
+
+  const firPct = stats.firTotal > 0 ? Math.round(stats.firHit/stats.firTotal*100) : null;
+  const girPct = stats.girTotal > 0 ? Math.round(stats.girHit/stats.girTotal*100) : null;
+  const puttsHoles = r.holes.filter(h => h.putts);
+  const pph = puttsHoles.length ? (puttsHoles.reduce((s,h)=>s+(h.putts||0),0)/puttsHoles.length).toFixed(1) : null;
+  const pphBar = pph ? Math.min(100, Math.round(+pph/2.5*100)) : 0;
+
+  return `
+    <div class="rd-card">
+      <div class="rd-card-title">Score Distribution</div>
+      <div style="display:flex;align-items:center;gap:16px">
+        <div class="rd-donut" style="background:${donut}"><div class="rd-donut-hole"></div></div>
+        <div class="rd-dist-legend">
+          ${(eagles+birdies) > 0 ? `<div class="rd-dist-row"><span class="rd-dist-dot" style="background:#2F86EB"></span>Birdies+ · ${eagles+birdies}</div>` : ''}
+          <div class="rd-dist-row"><span class="rd-dist-dot" style="background:#21A66C"></span>Pars · ${pars}</div>
+          ${bogeys  > 0 ? `<div class="rd-dist-row"><span class="rd-dist-dot" style="background:#F6C453"></span>Bogeys · ${bogeys}</div>` : ''}
+          ${doubles > 0 ? `<div class="rd-dist-row"><span class="rd-dist-dot" style="background:#EF5A5A"></span>Double+ · ${doubles}</div>` : ''}
+        </div>
+      </div>
+    </div>
+
+    <div class="rd-card">
+      <div class="rd-card-title">This Round</div>
+      <div class="rd-bars">
+        ${firPct !== null ? `
+          <div class="rd-bar-row">
+            <div class="rd-bar-hdr"><span>Fairways Hit</span><span class="rd-bar-val">${firPct}%</span></div>
+            <div class="rd-bar-track"><div class="rd-bar-fill" style="width:${firPct}%;background:#EF5A5A"></div></div>
+          </div>` : ''}
+        ${girPct !== null ? `
+          <div class="rd-bar-row">
+            <div class="rd-bar-hdr"><span>Greens in Regulation</span><span class="rd-bar-val">${girPct}%</span></div>
+            <div class="rd-bar-track"><div class="rd-bar-fill" style="width:${girPct}%;background:#8B5CF6"></div></div>
+          </div>` : ''}
+        ${pph !== null ? `
+          <div class="rd-bar-row">
+            <div class="rd-bar-hdr"><span>Putts per Hole</span><span class="rd-bar-val">${pph}</span></div>
+            <div class="rd-bar-track"><div class="rd-bar-fill" style="width:${pphBar}%;background:#2F86EB"></div></div>
+          </div>` : ''}
+      </div>
+    </div>
+
+    <div class="rd-card rd-card-grid">
+      <div><div class="rd-stat-lbl">Course Avg</div><div class="rd-stat-val">${crsAvg}</div></div>
+      <div><div class="rd-stat-lbl">Your Avg</div><div class="rd-stat-val">${yourAvg}</div></div>
+      <div><div class="rd-stat-lbl">Putts</div><div class="rd-stat-val">${r.totalPutts || '—'}</div></div>
+      <div><div class="rd-stat-lbl">Tee</div><div class="rd-stat-val" style="font-size:14px">${r.teeName}</div></div>
+    </div>`;
+}
+
+// ── Targets tab ─────────────────────────────────────────────
+function rdTargets(r) {
+  let birdies=0, pob=0, holes=0, firHit=0, firElig=0, girHit=0, girElig=0;
+  for (const rd of state.rounds) {
+    if (!rd.holes) continue;
+    for (const h of rd.holes) {
+      if (!h.score) continue;
+      holes++;
+      if (h.score <= h.par - 1) birdies++;
+      if (h.score <= h.par)     pob++;
+      if (h.par !== 3 && (h.fir === true || h.fir === false)) {
+        firElig++;
+        if (h.fir) firHit++;
+      }
+      if (h.putts !== null && h.putts !== undefined) {
+        girElig++;
+        if ((h.score - h.putts) <= (h.par - 2)) girHit++;
+      }
+    }
+  }
+  const numRounds = state.rounds.length;
+
+  function ring(color, hit, denom, label) {
+    const d = denom > 0 ? Math.round(hit/denom*360) : 0;
+    const grad = `conic-gradient(${color} 0deg ${d}deg,#EDF0F2 ${d}deg 360deg)`;
+    return `
+      <div class="rd-target-card">
+        <div class="rd-ring" style="background:${grad}">
+          <div class="rd-ring-hole"><div class="rd-ring-val">${hit}/${denom}</div></div>
+        </div>
+        <div class="rd-target-lbl">${label}</div>
+      </div>`;
+  }
+
+  return `
+    <div class="rd-card" style="padding:12px">
+      <div style="font-size:11px;color:#6B7684;text-align:center;font-weight:600">SEASON · ${numRounds} ROUND${numRounds!==1?'S':''}</div>
+    </div>
+    <div class="rd-target-grid">
+      ${ring('#2F86EB', birdies,            Math.max(numRounds*2, 1),  'Birdies')}
+      ${ring('#21A66C', pob,                Math.max(holes, 1),         'Pars or Better')}
+      ${ring('#8B5CF6', girHit,             Math.max(girElig, 1),       'Greens in Reg.')}
+      ${ring('#EF5A5A', firHit,             Math.max(firElig, 1),       'Fairways Hit')}
+    </div>`;
 }
 
 function deleteRound(id) {
@@ -1789,7 +1846,9 @@ function openModal() {
 function closeModal() {
   document.getElementById('modal').classList.add('hidden');
   document.body.style.overflow = '';
-  document.querySelector('.modal-dialog').style.maxWidth = '';
+  const dlg = document.querySelector('.modal-dialog');
+  dlg.style.maxWidth = '';
+  dlg.classList.remove('rd-round-modal');
 }
 
 // ════════════════════════════════════════════════════════════
@@ -1815,7 +1874,7 @@ function applyTheme(theme) {
 }
 
 function getStoredTheme() {
-  return localStorage.getItem('theme') || 'dark';
+  return localStorage.getItem('theme') || 'light';
 }
 
 // Listen for OS-level theme changes when system mode is active
