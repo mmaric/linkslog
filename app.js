@@ -900,26 +900,34 @@ function renderRoundModal(id, tab) {
       </div>
     </div>`;
 
-  const tabBar = `
-    <div class="rd-tabbar">
-      ${['scorecard','stats'].map(t => `
-        <button class="rd-tab${tab===t?' active':''}" onclick="switchRoundTab('${t}')">
-          ${t.charAt(0).toUpperCase()+t.slice(1)}
-        </button>`).join('')}
-    </div>`;
-
-  let content = '';
-  if (tab === 'scorecard') content = rdScorecard(r, front, back, isFull, stats);
-  else                     content = rdStats(r, stats);
-
   const footer = `
     <div class="rd-footer">
       <button class="btn btn-danger" onclick="deleteRound('${r.id}')">Delete</button>
       <button class="btn btn-primary" onclick="openRoundEditor('${r.id}')">Edit Round</button>
     </div>`;
 
-  document.getElementById('modal-body').innerHTML =
-    header + tabBar + `<div class="rd-content">${content}</div>` + footer;
+  if (window.innerWidth >= 768) {
+    document.getElementById('modal-body').innerHTML =
+      header +
+      `<div class="rd-two-col">
+        <div class="rd-col">${rdScorecard(r, front, back, isFull, stats)}</div>
+        <div class="rd-col">${rdStats(r, stats)}</div>
+      </div>` +
+      footer;
+  } else {
+    const tabBar = `
+      <div class="rd-tabbar">
+        ${['scorecard','stats'].map(t => `
+          <button class="rd-tab${tab===t?' active':''}" onclick="switchRoundTab('${t}')">
+            ${t.charAt(0).toUpperCase()+t.slice(1)}
+          </button>`).join('')}
+      </div>`;
+    let content = tab === 'scorecard'
+      ? rdScorecard(r, front, back, isFull, stats)
+      : rdStats(r, stats);
+    document.getElementById('modal-body').innerHTML =
+      header + tabBar + `<div class="rd-content">${content}</div>` + footer;
+  }
 }
 
 // ── Scorecard tab ───────────────────────────────────────────

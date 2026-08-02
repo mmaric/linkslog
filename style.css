@@ -888,6 +888,22 @@ select.input { cursor: pointer; }
   overflow-y: auto !important;
   border: none !important;
 }
+@media (min-width: 768px) {
+  .rd-round-modal { max-width: 820px !important; }
+}
+
+.rd-two-col {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  background: #F4F6F8;
+  padding: 16px;
+}
+.rd-col {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
 .rd-round-modal .modal-close { color: rgba(255,255,255,0.6); z-index: 10; }
 .rd-round-modal .modal-close:hover { background: rgba(255,255,255,0.12); color: #fff; }
 
