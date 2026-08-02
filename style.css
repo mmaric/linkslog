@@ -374,6 +374,39 @@ a { color: var(--green); text-decoration: none; }
 .stat-chip.vspar-under { border-color: rgba(34,197,94,0.25);  color: var(--green); }
 .stat-chip.vspar-under strong { color: var(--green); }
 
+/* ── History split panel (desktop) ───────────────────────── */
+@media (min-width: 768px) {
+  #view-history.active {
+    display: flex;
+    flex-direction: column;
+    padding: 0;
+    height: calc(100vh - var(--bottom-h));
+    overflow: hidden;
+  }
+  .hist-split { display: flex; flex: 1; min-height: 0; }
+  .hist-list {
+    width: 300px;
+    flex-shrink: 0;
+    overflow-y: auto;
+    border-right: 1px solid var(--border);
+    padding: 16px 12px;
+    background: var(--bg);
+  }
+  .hist-list-header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 4px 4px 12px;
+  }
+  .hist-detail { flex: 1; overflow-y: auto; background: var(--bg); }
+  .hist-detail .rd-header { padding-top: 24px; }
+  .hist-round-card.selected {
+    background: rgba(47,134,235,0.06);
+    outline: 1.5px solid var(--blue);
+    box-shadow: none;
+  }
+}
+
 /* ── Cards ────────────────────────────────────────────────── */
 .card {
   background: var(--bg-card);

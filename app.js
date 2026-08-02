@@ -806,7 +806,6 @@ function renderHistory() {
     return;
   }
 
-  // Group by Month Year
   const months = ['January','February','March','April','May','June','July','August','September','October','November','December'];
   const groups = {};
   rounds.forEach(r => {
@@ -822,13 +821,77 @@ function renderHistory() {
     ${groups[key].rounds.map(r => roundCard(r)).join('')}
   `).join('');
 
-  el.innerHTML = `
-    <div class="page-header">
-      <div class="page-title">History</div>
-      <div class="page-badge">${rounds.length}</div>
+  if (window.innerWidth >= 768) {
+    el.innerHTML = `
+      <div class="hist-split">
+        <div class="hist-list">
+          <div class="hist-list-header">
+            <div class="page-title">History</div>
+            <div class="page-badge">${rounds.length}</div>
+          </div>
+          ${groupHtml}
+        </div>
+        <div class="hist-detail"></div>
+      </div>`;
+    selectHistoryRound(rounds[0].id);
+  } else {
+    el.innerHTML = `
+      <div class="page-header">
+        <div class="page-title">History</div>
+        <div class="page-badge">${rounds.length}</div>
+      </div>
+      ${groupHtml}`;
+  }
+}
+
+function handleRoundClick(id) {
+  const detailEl = document.querySelector('.hist-detail');
+  if (detailEl) selectHistoryRound(id);
+  else openRoundModal(id);
+}
+
+function selectHistoryRound(id) {
+  document.querySelectorAll('.hist-round-card').forEach(c => c.classList.remove('selected'));
+  const card = document.getElementById(`hist-card-${id}`);
+  if (card) card.classList.add('selected');
+
+  const detailEl = document.querySelector('.hist-detail');
+  if (!detailEl) return;
+
+  const r = state.rounds.find(x => x.id === id);
+  if (!r) return;
+  const stats = getRoundStats(r.holes);
+  const front = r.holes.filter(h => h.n <= 9);
+  const back  = r.holes.filter(h => h.n >= 10);
+  const isFull = back.length > 0;
+
+  const subLine = `${r.courseName.toUpperCase()} · ${r.teeName.toUpperCase()} · ${fmtDate(r.date).toUpperCase()}`;
+  const vsParSign = r.vsPar > 0 ? '+' : '';
+
+  detailEl.innerHTML = `
+    <div class="rd-header rd-header-panel">
+      <div class="rd-header-sub">${subLine}</div>
+      <div class="rd-header-row">
+        <div>
+          <div class="rd-header-score">${r.totalScore}<span class="rd-header-vspar"> ${vsParSign}${r.vsPar}</span></div>
+          <div class="rd-header-lbl">GROSS / VS PAR</div>
+        </div>
+        <div style="text-align:right">
+          <div class="rd-header-diff">${r.scoreDifferential > 0 ? '+' : ''}${r.scoreDifferential}</div>
+          <div class="rd-header-lbl">DIFFERENTIAL</div>
+        </div>
+      </div>
     </div>
-    ${groupHtml}
-  `;
+    <div class="rd-two-col">
+      <div class="rd-col">${rdScorecard(r, front, back, isFull, stats)}</div>
+      <div class="rd-col">${rdStats(r, stats)}</div>
+    </div>
+    <div class="rd-footer">
+      <button class="btn btn-danger" onclick="deleteRound('${r.id}')">Delete</button>
+      <button class="btn btn-primary" onclick="openRoundEditor('${r.id}')">Edit Round</button>
+    </div>`;
+
+  detailEl.scrollTop = 0;
 }
 
 function roundCard(r) {
@@ -844,7 +907,7 @@ function roundCard(r) {
   ].filter(Boolean).join('');
 
   return `
-    <div class="hist-round-card" onclick="openRoundModal('${r.id}')">
+    <div class="hist-round-card" id="hist-card-${r.id}" onclick="handleRoundClick('${r.id}')">
       <div class="hist-card-top">
         <div class="hist-card-left">
           <div class="hist-course">${r.courseName}</div>
@@ -856,8 +919,7 @@ function roundCard(r) {
         </div>
       </div>
       <div class="hist-stats-strip">${chips}</div>
-    </div>
-  `;
+    </div>`;
 }
 
 let _roundModalId = null;
