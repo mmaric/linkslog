@@ -1005,37 +1005,6 @@ select.input { cursor: pointer; }
 .rd-bar-track { height: 8px; background: #EDF0F2; border-radius: 4px; overflow: hidden; }
 .rd-bar-fill  { height: 100%; border-radius: 4px; transition: width 0.4s ease; }
 
-/* Targets — ring grid */
-.rd-target-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-.rd-target-card {
-  background: #fff;
-  border-radius: 18px;
-  padding: 18px;
-  box-shadow: 0 1px 3px rgba(20,24,28,0.06);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 10px;
-}
-.rd-ring {
-  width: 84px;
-  height: 84px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.rd-ring-hole {
-  width: 64px;
-  height: 64px;
-  border-radius: 50%;
-  background: #fff;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.rd-ring-val { font-size: 13px; font-weight: 800; color: #14181C; text-align: center; }
-.rd-target-lbl { font-size: 12px; font-weight: 700; color: #6B7684; text-align: center; }
 
 .rd-footer {
   display: flex;

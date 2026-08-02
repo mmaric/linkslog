@@ -902,7 +902,7 @@ function renderRoundModal(id, tab) {
 
   const tabBar = `
     <div class="rd-tabbar">
-      ${['scorecard','stats','targets'].map(t => `
+      ${['scorecard','stats'].map(t => `
         <button class="rd-tab${tab===t?' active':''}" onclick="switchRoundTab('${t}')">
           ${t.charAt(0).toUpperCase()+t.slice(1)}
         </button>`).join('')}
@@ -910,8 +910,7 @@ function renderRoundModal(id, tab) {
 
   let content = '';
   if (tab === 'scorecard') content = rdScorecard(r, front, back, isFull, stats);
-  else if (tab === 'stats')   content = rdStats(r, stats);
-  else                        content = rdTargets(r);
+  else                     content = rdStats(r, stats);
 
   const footer = `
     <div class="rd-footer">
@@ -1050,51 +1049,6 @@ function rdStats(r, stats) {
     </div>`;
 }
 
-// ── Targets tab ─────────────────────────────────────────────
-function rdTargets(r) {
-  let birdies=0, pob=0, holes=0, firHit=0, firElig=0, girHit=0, girElig=0;
-  for (const rd of state.rounds) {
-    if (!rd.holes) continue;
-    for (const h of rd.holes) {
-      if (!h.score) continue;
-      holes++;
-      if (h.score <= h.par - 1) birdies++;
-      if (h.score <= h.par)     pob++;
-      if (h.par !== 3 && (h.fir === true || h.fir === false)) {
-        firElig++;
-        if (h.fir) firHit++;
-      }
-      if (h.putts !== null && h.putts !== undefined) {
-        girElig++;
-        if ((h.score - h.putts) <= (h.par - 2)) girHit++;
-      }
-    }
-  }
-  const numRounds = state.rounds.length;
-
-  function ring(color, hit, denom, label) {
-    const d = denom > 0 ? Math.round(hit/denom*360) : 0;
-    const grad = `conic-gradient(${color} 0deg ${d}deg,#EDF0F2 ${d}deg 360deg)`;
-    return `
-      <div class="rd-target-card">
-        <div class="rd-ring" style="background:${grad}">
-          <div class="rd-ring-hole"><div class="rd-ring-val">${hit}/${denom}</div></div>
-        </div>
-        <div class="rd-target-lbl">${label}</div>
-      </div>`;
-  }
-
-  return `
-    <div class="rd-card" style="padding:12px">
-      <div style="font-size:11px;color:#6B7684;text-align:center;font-weight:600">SEASON · ${numRounds} ROUND${numRounds!==1?'S':''}</div>
-    </div>
-    <div class="rd-target-grid">
-      ${ring('#2F86EB', birdies,            Math.max(numRounds*2, 1),  'Birdies')}
-      ${ring('#21A66C', pob,                Math.max(holes, 1),         'Pars or Better')}
-      ${ring('#8B5CF6', girHit,             Math.max(girElig, 1),       'Greens in Reg.')}
-      ${ring('#EF5A5A', firHit,             Math.max(firElig, 1),       'Fairways Hit')}
-    </div>`;
-}
 
 function deleteRound(id) {
   if (!confirm('Delete this round? This cannot be undone.')) return;
