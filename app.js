@@ -6,8 +6,7 @@ let state = {
   rounds: [],
   customCourses: [],
   courseOverrides: {},  // preloaded-course edits, keyed by course id
-  recordStep: 1,
-  rec: null,   // round being recorded
+  rec: null,   // in-progress round being recorded (add flow only)
 };
 
 async function loadState() {
@@ -58,6 +57,7 @@ function renderView(v) {
   const m = {
     dashboard: renderDashboard,
     record:    renderRecord,
+    analytics: renderAnalytics,
     history:   renderHistory,
     courses:   renderCourses,
     settings:  renderSettings,
@@ -95,9 +95,11 @@ const CHART_DEFAULTS = {
   },
 };
 
-function mkLineChart(canvasId, labels, data, color, unit = '') {
+function mkLineChart(canvasId, labels, data, color, unit = '', opts = {}) {
   const ctx = document.getElementById(canvasId);
   if (!ctx) return;
+  const tickColor = opts.tickColor || CHART_DEFAULTS.scales.x.ticks.color;
+  const gridColor = opts.gridColor || CHART_DEFAULTS.scales.x.grid.color;
   _charts[canvasId] = new Chart(ctx, {
     type: 'line',
     data: {
@@ -120,35 +122,9 @@ function mkLineChart(canvasId, labels, data, color, unit = '') {
         ...CHART_DEFAULTS.plugins.tooltip,
         callbacks: { label: ctx => `${ctx.parsed.y}${unit}` },
       }},
-    },
-  });
-}
-
-function mkBarChart(canvasId, labels, data, color, fullLabels) {
-  const ctx = document.getElementById(canvasId);
-  if (!ctx) return;
-  _charts[canvasId] = new Chart(ctx, {
-    type: 'bar',
-    data: {
-      labels,
-      datasets: [{ data, backgroundColor: color, borderRadius: 5, borderSkipped: false }]
-    },
-    options: {
-      ...CHART_DEFAULTS,
-      indexAxis: 'y',
-      plugins: {
-        ...CHART_DEFAULTS.plugins,
-        tooltip: {
-          ...CHART_DEFAULTS.plugins.tooltip,
-          callbacks: {
-            title: ctx => (fullLabels || []).length ? fullLabels[ctx[0].dataIndex] : ctx[0].label,
-            label: ctx => ` Avg ${ctx.parsed.x}`,
-          },
-        },
-      },
       scales: {
-        x: CHART_DEFAULTS.scales.x,
-        y: { grid: { display: false }, ticks: { color: '#94a3b8', font: { size: 11 } } },
+        x: { grid: { color: gridColor }, ticks: { color: tickColor, font: { size: 11 } } },
+        y: { grid: { color: gridColor }, ticks: { color: tickColor, font: { size: 11 } } },
       },
     },
   });
@@ -190,28 +166,44 @@ function renderDashboard() {
 
   const recentRounds = [...rounds].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 5);
 
+  // Handicap trend: one point per round, oldest → newest
+  const ascRounds = [...rounds].sort((a, b) => a.date.localeCompare(b.date));
+  const hcpPts = ascRounds
+    .map((r, i) => ({ date: r.date, hcp: calcHandicapIndex(ascRounds.slice(0, i + 1)) }))
+    .filter(x => x.hcp !== null);
+  const hasTrendChart = hcpPts.length >= 2;
+
   el.innerHTML = `
     <div class="dash-hero">
       <div class="dash-page-header">
         <div class="dash-logo">⛳ Linkslog</div>
         <div class="dash-avatar">M</div>
       </div>
-      <div class="dash-hcp-label">Handicap Index</div>
-      ${hcpDisplay}
-      <div class="dash-hcp-sub">${hcpSub}</div>
-      ${trendHtml}
+      <div class="dash-hero-top">
+        <div class="dash-hero-left">
+          <div class="dash-hcp-label">Handicap Index</div>
+          <div class="dash-hcp-baseline">
+            ${hcpDisplay}
+            <div class="dash-hcp-sub">${hcpSub}</div>
+          </div>
+          ${trendHtml}
+        </div>
+        ${hasTrendChart ? `
+          <div class="dash-hero-chart-wrap"><canvas id="chart-dash-hcp"></canvas></div>
+        ` : ''}
+      </div>
     </div>
 
     <div class="dash-stats-row">
-      <div class="dash-stat-card">
+      <div class="dash-stat-pill">
         <div class="dash-stat-val">${totalRounds}</div>
         <div class="dash-stat-lbl">Rounds</div>
       </div>
-      <div class="dash-stat-card">
+      <div class="dash-stat-pill">
         <div class="dash-stat-val">${avgScore}</div>
         <div class="dash-stat-lbl">Avg score</div>
       </div>
-      <div class="dash-stat-card">
+      <div class="dash-stat-pill">
         <div class="dash-stat-val">${bestRound ? bestRound.totalScore : '—'}</div>
         <div class="dash-stat-lbl">Best score</div>
       </div>
@@ -232,85 +224,18 @@ function renderDashboard() {
       <div class="dash-recent-list">
         ${recentRounds.map(r => recentRoundRow(r)).join('')}
       </div>
-
-      <div class="dash-section-bar" style="margin-top:28px">
-        <div class="dash-section-title">Trends</div>
-      </div>
-      <div class="chart-grid">
-        <div class="card chart-card">
-          <div class="chart-title">Handicap index</div>
-          <div class="chart-wrap"><canvas id="chart-hcp"></canvas></div>
-        </div>
-        <div class="card chart-card">
-          <div class="chart-title">Score by course</div>
-          <div class="chart-wrap"><canvas id="chart-score"></canvas></div>
-        </div>
-        <div class="card chart-card">
-          <div class="chart-title">Fairways hit %</div>
-          <div class="chart-wrap"><canvas id="chart-fir"></canvas></div>
-        </div>
-        <div class="card chart-card">
-          <div class="chart-title">Putts per round</div>
-          <div class="chart-wrap"><canvas id="chart-putts"></canvas></div>
-        </div>
-      </div>
     `}
   `;
 
-  if (!rounds.length) return;
-
-  // Chart 1: Handicap trend
-  const hcpDates = rounds
-    .map((r, i) => ({ date: r.date, hcp: calcHandicapIndex(rounds.slice(0, i + 1)) }))
-    .filter(x => x.hcp !== null);
-  mkLineChart('chart-hcp',
-    hcpDates.map(x => fmtDate(x.date).slice(0, 6)),
-    hcpDates.map(x => x.hcp),
-    'rgb(245,158,11)'
-  );
-
-  // Chart 2: Avg score by course (bar)
-  // Collect scores and most-recent date per course
-  const courseScores = {};
-  const courseLatest = {};
-  rounds.forEach(r => {
-    if (!courseScores[r.courseName]) courseScores[r.courseName] = [];
-    courseScores[r.courseName].push(r.totalScore);
-    if (!courseLatest[r.courseName] || r.date > courseLatest[r.courseName]) {
-      courseLatest[r.courseName] = r.date;
-    }
-  });
-  // Sort by most recently played, cap at 10
-  const cNames = Object.keys(courseScores)
-    .sort((a, b) => courseLatest[b].localeCompare(courseLatest[a]))
-    .slice(0, 10);
-  const cAvgs = cNames.map(n => +(courseScores[n].reduce((a,b)=>a+b,0)/courseScores[n].length).toFixed(1));
-
-  // Short single-line label: strip generic suffixes, keep first 3 words
-  const shortenLabel = name => {
-    const stripped = name
-      .replace(/\s+(Golf\s*&\s*Country\s*Club|Golf\s+and\s+Country\s+Club|Golf\s+Club|Golf\s+Course|Golf\s+Links|Golf\s+Resort|Golf\s+Centre|Country\s+Club|Golf)\s*$/gi, '')
-      .trim();
-    return stripped.split(/\s+/).slice(0, 3).join(' ');
-  };
-
-  // Set dynamic height before rendering (48px per bar, 80px minimum)
-  const scoreWrap = document.getElementById('chart-score')?.parentElement;
-  if (scoreWrap) scoreWrap.style.height = Math.max(80, cNames.length * 48) + 'px';
-
-  mkBarChart('chart-score', cNames.map(shortenLabel), cAvgs, 'rgba(34,197,94,0.7)', cNames);
-
-  // Chart 3: FIR %
-  const firData = rounds.filter(r => r.firPct !== null)
-    .map(r => ({ d: fmtDate(r.date).slice(0,6), v: r.firPct }));
-  mkLineChart('chart-fir', firData.map(x => x.d), firData.map(x => x.v), 'rgb(59,130,246)', '%');
-
-  // Chart 4: Putts
-  mkLineChart('chart-putts',
-    rounds.map(r => fmtDate(r.date).slice(0, 6)),
-    rounds.map(r => r.totalPutts),
-    'rgb(168,85,247)'
-  );
+  if (hasTrendChart) {
+    mkLineChart('chart-dash-hcp',
+      hcpPts.map(x => fmtDate(x.date).slice(0, 6)),
+      hcpPts.map(x => x.hcp),
+      'rgb(245,158,11)',
+      '',
+      { tickColor: 'rgba(255,255,255,0.5)', gridColor: 'rgba(255,255,255,0.1)' }
+    );
+  }
 }
 
 function recentRoundRow(r) {
@@ -330,182 +255,418 @@ function recentRoundRow(r) {
 }
 
 // ════════════════════════════════════════════════════════════
+//  ANALYTICS
+// ════════════════════════════════════════════════════════════
+
+function renderAnalytics() {
+  const el = document.getElementById('view-analytics');
+  const rounds = [...state.rounds].sort((a, b) => a.date.localeCompare(b.date));
+
+  el.innerHTML = `
+    <div class="view-title">Analytics</div>
+    ${rounds.length < 3 ? `
+      <div class="analytics-empty">Record at least 3 rounds to see your trends here.</div>
+    ` : `
+      <div class="chart-grid">
+        <div class="card chart-card">
+          <div class="chart-hdr">
+            <div class="chart-title">Handicap Index</div>
+            <div class="chart-latest" id="al-hcp-latest"></div>
+          </div>
+          <div class="chart-wrap"><canvas id="chart-al-hcp"></canvas></div>
+        </div>
+        <div class="card chart-card">
+          <div class="chart-hdr">
+            <div class="chart-title">Score</div>
+            <div class="chart-latest" id="al-score-latest"></div>
+          </div>
+          <div class="chart-wrap"><canvas id="chart-al-score"></canvas></div>
+        </div>
+        <div class="card chart-card">
+          <div class="chart-hdr">
+            <div class="chart-title">Greens in Regulation %</div>
+            <div class="chart-latest" id="al-gir-latest"></div>
+          </div>
+          <div class="chart-wrap"><canvas id="chart-al-gir"></canvas></div>
+        </div>
+        <div class="card chart-card">
+          <div class="chart-hdr">
+            <div class="chart-title">Putts per Round</div>
+            <div class="chart-latest" id="al-putts-latest"></div>
+          </div>
+          <div class="chart-wrap"><canvas id="chart-al-putts"></canvas></div>
+        </div>
+      </div>
+    `}
+  `;
+
+  if (rounds.length < 3) return;
+
+  const setLatest = (id, val) => { const e = document.getElementById(id); if (e) e.innerHTML = `Latest: <strong>${val}</strong>`; };
+
+  // Handicap index
+  const hcpPts = rounds
+    .map((r, i) => ({ date: r.date, hcp: calcHandicapIndex(rounds.slice(0, i + 1)) }))
+    .filter(x => x.hcp !== null);
+  mkLineChart('chart-al-hcp', hcpPts.map(x => fmtDate(x.date).slice(0, 6)), hcpPts.map(x => x.hcp), 'rgb(245,158,11)');
+  setLatest('al-hcp-latest', hcpPts.length ? hcpPts[hcpPts.length - 1].hcp : '—');
+
+  // Score per round
+  mkLineChart('chart-al-score', rounds.map(r => fmtDate(r.date).slice(0, 6)), rounds.map(r => r.totalScore), 'rgb(34,197,94)');
+  setLatest('al-score-latest', rounds[rounds.length - 1].totalScore);
+
+  // GIR% per round
+  const girPts = rounds
+    .map(r => ({ date: r.date, gir: getRoundStats(r.holes).girPct }))
+    .filter(x => x.gir !== null);
+  mkLineChart('chart-al-gir', girPts.map(x => fmtDate(x.date).slice(0, 6)), girPts.map(x => x.gir), 'rgb(139,92,246)', '%');
+  setLatest('al-gir-latest', girPts.length ? girPts[girPts.length - 1].gir + '%' : '—');
+
+  // Putts per round
+  mkLineChart('chart-al-putts', rounds.map(r => fmtDate(r.date).slice(0, 6)), rounds.map(r => r.totalPutts), 'rgb(59,130,246)');
+  setLatest('al-putts-latest', rounds[rounds.length - 1].totalPutts);
+}
+
+// ════════════════════════════════════════════════════════════
 //  RECORD ROUND
 // ════════════════════════════════════════════════════════════
 
-function renderRecord() {
-  const el = document.getElementById('view-record');
-  if (!state.rec) {
-    state.recordStep = 1;
-    state.rec = null;
-  }
-  switch (state.recordStep) {
-    case 1: renderRecordSetup(el); break;
-    case 2: renderRecordScorecard(el); break;
-    case 3: renderRecordReview(el); break;
-  }
-}
-
-function stepDots(active) {
-  return `<div class="step-indicator">
-    ${[1,2,3].map(i => `<div class="step-dot ${i < active ? 'done' : i === active ? 'active' : ''}"></div>`).join('')}
-  </div>`;
-}
-
-// ── Step 1: Setup ────────────────────────────────────────────
-function renderRecordSetup(el) {
-  const courses = allCourses();
-  const today = new Date().toISOString().slice(0, 10);
-
-  el.innerHTML = `
-    <div class="view-title">Record Round</div>
-    ${stepDots(1)}
-    <div class="card" style="max-width:520px">
-      <div class="setup-grid">
-        <div class="field full">
-          <label>Course</label>
-          <select class="input" id="r-course">
-            ${courses.map(c => `<option value="${c.id}">${c.name}</option>`).join('')}
-          </select>
-        </div>
-        <div class="field">
-          <label>Tee Box</label>
-          <select class="input" id="r-tee"></select>
-        </div>
-        <div class="field">
-          <label>Date</label>
-          <input class="input" type="date" id="r-date" value="${today}">
-        </div>
-        <div class="field full">
-          <label>Round Type</label>
-          <div class="round-type-group" id="r-type-group">
-            <button class="round-type-btn active" data-type="full">Full 18</button>
-            <button class="round-type-btn" data-type="front9">Front 9</button>
-            <button class="round-type-btn" data-type="back9">Back 9</button>
-          </div>
-        </div>
-      </div>
-      <div class="divider"></div>
-      <div id="r-tee-info" class="text-sm text-dim mb-16"></div>
-      <button class="btn btn-primary btn-lg" onclick="startScorecard()">Start Scorecard →</button>
-    </div>
-  `;
-
-  populateTees();
-
-  document.getElementById('r-course').addEventListener('change', populateTees);
-  document.getElementById('r-tee').addEventListener('change', updateTeeInfo);
-  document.querySelectorAll('.round-type-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      document.querySelectorAll('.round-type-btn').forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
-    });
+// Global context for whichever round form is currently mounted — the
+// add flow (page, persisted in state.rec) or an edit flow (modal, ephemeral).
+function buildRecHoles(course, tee, type) {
+  let holeNums;
+  if (type === 'full')        holeNums = Array.from({length:18}, (_,i) => i);
+  else if (type === 'front9') holeNums = Array.from({length:9}, (_,i) => i);
+  else                        holeNums = Array.from({length:9}, (_,i) => i + 9);
+  return holeNums.map(i => {
+    const h = course.holes[i];
+    return { n: h.n, par: h.par, si: h.si, yards: tee.yards[i], score: h.par, putts: 2, fir: null, penalties: 0 };
   });
 }
 
-function populateTees() {
-  const courseId = document.getElementById('r-course').value;
-  const course = getCourse(courseId);
-  const sel = document.getElementById('r-tee');
-  sel.innerHTML = course.tees.map(t =>
-    `<option value="${t.id}">${t.name} — ${t.rating} / ${t.slope}</option>`
-  ).join('');
-  updateTeeInfo();
+function makeNewRec() {
+  const course = allCourses()[0];
+  const tee = course.tees[0];
+  return {
+    editingId: null,
+    search: '',
+    courseId: course.id, courseName: course.name,
+    teeId: tee.id, teeName: tee.name,
+    courseRating: tee.rating, slope: tee.slope,
+    roundType: 'full',
+    date: new Date().toISOString().slice(0, 10),
+    holes: buildRecHoles(course, tee, 'full'),
+  };
 }
 
-function updateTeeInfo() {
-  const courseId = document.getElementById('r-course').value;
-  const teeId    = document.getElementById('r-tee').value;
-  const course   = getCourse(courseId);
-  const tee      = course.tees.find(t => t.id === teeId);
-  const info     = document.getElementById('r-tee-info');
-  if (tee && info) {
-    const total = tee.yards.reduce((a, b) => a + b, 0);
-    info.textContent = `Rating ${tee.rating}  ·  Slope ${tee.slope}  ·  ${total.toLocaleString()} yds`;
+function cloneRoundToRec(r) {
+  return {
+    editingId: r.id,
+    search: '',
+    courseId: r.courseId, courseName: r.courseName,
+    teeId: r.teeId, teeName: r.teeName,
+    courseRating: r.courseRating, slope: r.slope,
+    roundType: r.roundType || 'full',
+    date: r.date,
+    holes: r.holes.map(h => ({ ...h })),
+  };
+}
+
+function renderRecord() {
+  if (!state.rec) state.rec = makeNewRec();
+  paintRecForm({ rec: state.rec, target: 'page' });
+}
+
+function paintRecForm(ctx) {
+  const root = document.getElementById(ctx.target === 'page' ? 'view-record' : 'modal-body');
+  if (!root) return;
+  root.innerHTML = recordFormHtml(ctx);
+  bindRecFormEvents(ctx);
+}
+
+function recordFormHtml(ctx) {
+  const rec = ctx.rec;
+  const isEdit = !!rec.editingId;
+  const courses = allCourses();
+  const q = (rec.search || '').toLowerCase().trim();
+  const filtered = q ? courses.filter(c => c.name.toLowerCase().includes(q) || c.location.toLowerCase().includes(q)) : courses;
+  const course = getCourse(rec.courseId);
+  const stats = getRoundStats(rec.holes);
+  const front = rec.holes.filter(h => h.n <= 9);
+  const back  = rec.holes.filter(h => h.n > 9);
+
+  const setupCard = `
+    <div class="card rf-setup-card">
+      <div class="field full">
+        <label>Course</label>
+        <div class="course-search-wrap" style="margin-bottom:8px">
+          <svg class="course-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+          <input class="input course-search-input" id="rf-search" type="search"
+                 placeholder="Search by name or location…"
+                 value="${escAttr(rec.search || '')}">
+        </div>
+        ${filtered.length ? `
+          <select class="input" id="rf-course">
+            ${filtered.map(c => `<option value="${c.id}" ${c.id === rec.courseId ? 'selected' : ''}>${escHtml(c.name)}</option>`).join('')}
+          </select>
+        ` : `<div class="rf-no-match">No courses match "${escHtml(rec.search)}".</div>`}
+      </div>
+      <div class="setup-grid" style="margin-top:14px">
+        <div class="field">
+          <label>Tee Box</label>
+          <select class="input" id="rf-tee">
+            ${course.tees.map(t => `<option value="${t.id}" ${t.id === rec.teeId ? 'selected' : ''}>${escHtml(t.name)} — ${t.rating} / ${t.slope}</option>`).join('')}
+          </select>
+        </div>
+        <div class="field">
+          <label>Date</label>
+          <input class="input" type="date" id="rf-date" value="${rec.date}">
+        </div>
+        <div class="field full">
+          <label>Holes Played</label>
+          <div class="round-type-group" id="rf-type-group">
+            <button type="button" class="round-type-btn ${rec.roundType==='full'?'active':''}" data-type="full">Full 18</button>
+            <button type="button" class="round-type-btn ${rec.roundType==='front9'?'active':''}" data-type="front9">Front 9</button>
+            <button type="button" class="round-type-btn ${rec.roundType==='back9'?'active':''}" data-type="back9">Back 9</button>
+          </div>
+        </div>
+      </div>
+    </div>`;
+
+  return `
+    <div class="view-title">${isEdit ? 'Edit Round' : 'Record Round'}</div>
+    ${setupCard}
+    ${front.length ? renderScorecardSection('Front 9', front) : ''}
+    ${back.length  ? renderScorecardSection('Back 9',  back)  : ''}
+    <div class="rf-bottom-bar">
+      <div class="rf-bar-stats">
+        <div class="rf-bar-stat"><span class="rf-bar-val rf-bar-gross">${stats.totalScore}</span><label>Gross</label></div>
+        <div class="rf-bar-stat"><span class="rf-bar-val rf-bar-putts">${stats.totalPutts}</span><label>Putts</label></div>
+        <div class="rf-bar-stat"><span class="rf-bar-val rf-bar-fir">${stats.firPct !== null ? stats.firPct + '%' : '—'}</span><label>FIR</label></div>
+        <div class="rf-bar-stat"><span class="rf-bar-val rf-bar-gir">${stats.girPct !== null ? stats.girPct + '%' : '—'}</span><label>GIR</label></div>
+      </div>
+      <div class="rf-bar-actions">
+        ${isEdit ? `<button class="btn btn-ghost" onclick="closeModal()">Cancel</button>` : ''}
+        ${isEdit ? `<button class="btn btn-danger" onclick="deleteRound('${rec.editingId}')">Delete</button>` : ''}
+        <button class="btn btn-primary" id="rf-save">${isEdit ? 'Save Changes' : 'Save Round'}</button>
+      </div>
+    </div>
+  `;
+}
+
+function onRecCourseSearch(ctx, text) {
+  const rec = ctx.rec;
+  rec.search = text;
+  const courses = allCourses();
+  const q = text.toLowerCase().trim();
+  const filtered = q ? courses.filter(c => c.name.toLowerCase().includes(q) || c.location.toLowerCase().includes(q)) : courses;
+  if (filtered.length && !filtered.some(c => c.id === rec.courseId)) {
+    applyRecCourse(ctx, filtered[0].id);
+  } else {
+    paintRecForm(ctx);
   }
 }
 
-function startScorecard() {
-  const courseId = document.getElementById('r-course').value;
-  const teeId    = document.getElementById('r-tee').value;
-  const date     = document.getElementById('r-date').value;
-  const type     = document.querySelector('.round-type-btn.active').dataset.type;
-
+function applyRecCourse(ctx, courseId) {
+  const rec = ctx.rec;
   const course = getCourse(courseId);
-  const tee    = course.tees.find(t => t.id === teeId);
-
-  let holeNums;
-  if (type === 'full')   holeNums = Array.from({length:18}, (_,i) => i);
-  else if (type === 'front9') holeNums = Array.from({length:9}, (_,i) => i);
-  else                   holeNums = Array.from({length:9}, (_,i) => i + 9);
-
-  state.rec = {
-    courseId,
-    courseName: course.name,
-    teeId,
-    teeName: tee.name,
-    courseRating: tee.rating,
-    slope: tee.slope,
-    roundType: type,
-    date,
-    holes: holeNums.map(i => {
-      const h = course.holes[i];
-      return {
-        n: h.n,
-        par: h.par,
-        si: h.si,
-        yards: tee.yards[i],
-        score: h.par,
-        putts: 2,
-        fir: null,
-        penalties: 0,
-      };
-    }),
-  };
-
-  state.recordStep = 2;
-  renderView('record');
+  const tee = course.tees[0];
+  rec.courseId = course.id;
+  rec.courseName = course.name;
+  rec.teeId = tee.id;
+  rec.teeName = tee.name;
+  rec.courseRating = tee.rating;
+  rec.slope = tee.slope;
+  rec.holes = buildRecHoles(course, tee, rec.roundType);
+  paintRecForm(ctx);
 }
 
-// ── Step 2: Scorecard ────────────────────────────────────────
-function renderRecordScorecard(el) {
-  const rec = state.rec;
-  const holes = rec.holes;
-  const stats = getRoundStats(holes);
-  const vpClass = stats.vsPar > 0 ? 'vspar-over' : stats.vsPar < 0 ? 'vspar-under' : 'vspar-even';
+function applyRecTee(ctx, teeId) {
+  const rec = ctx.rec;
+  const course = getCourse(rec.courseId);
+  const tee = course.tees.find(t => t.id === teeId);
+  if (!tee) return;
+  rec.teeId = tee.id;
+  rec.teeName = tee.name;
+  rec.courseRating = tee.rating;
+  rec.slope = tee.slope;
+  rec.holes.forEach(h => { h.yards = tee.yards[h.n - 1]; });
+  paintRecForm(ctx);
+}
 
-  const front = holes.filter(h => h.n <= 9);
-  const back  = holes.filter(h => h.n > 9);
+function applyRecType(ctx, type) {
+  const rec = ctx.rec;
+  const course = getCourse(rec.courseId);
+  const tee = course.tees.find(t => t.id === rec.teeId);
+  rec.roundType = type;
+  rec.holes = buildRecHoles(course, tee, type);
+  paintRecForm(ctx);
+}
 
-  el.innerHTML = `
-    <div class="view-title">Scorecard</div>
-    ${stepDots(2)}
+function bindRecFormEvents(ctx) {
+  const rec = ctx.rec;
 
-    <div class="score-bar">
-      <div>
-        <span class="score-bar-total">${stats.totalScore}</span>
-        <span class="score-bar-meta"> / Par ${stats.totalPar}</span>
-      </div>
-      <div class="flex-center gap-8">
-        <span class="score-bar-vspar ${vpClass}">${fmtVsPar(stats.vsPar)}</span>
-        <span class="score-bar-meta">${stats.totalPutts} putts</span>
-      </div>
-    </div>
+  // Steppers
+  document.querySelectorAll('.stepper').forEach(stepper => {
+    const holeN  = +stepper.dataset.hole;
+    const field  = stepper.dataset.field;
+    const valEl  = stepper.querySelector('.stepper-val');
 
-    <div class="score-bar-meta mb-16 text-dim text-sm">
-      ${rec.courseName} · ${rec.teeName} · ${rec.courseRating}/${rec.slope}
-    </div>
+    stepper.querySelectorAll('.stepper-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const hole = rec.holes.find(h => h.n === holeN);
+        if (!hole) return;
+        const inc = btn.dataset.action === 'inc' ? 1 : -1;
+        const min = field === 'score' ? 1 : 0;
+        hole[field] = Math.max(min, (hole[field] || 0) + inc);
+        valEl.textContent = hole[field];
+        refreshRecScoreBar(ctx);
+      });
+    });
 
-    ${front.length ? renderScorecardSection('Front 9', front) : ''}
-    ${back.length  ? renderScorecardSection('Back 9',  back)  : ''}
+    // Tap to edit directly
+    valEl.addEventListener('click', () => {
+      const hole = rec.holes.find(h => h.n === holeN);
+      if (!hole) return;
+      const input = document.createElement('input');
+      input.type = 'number';
+      input.value = hole[field];
+      input.min   = field === 'score' ? 1 : 0;
+      input.style.cssText = 'width:36px;text-align:center;background:transparent;border:none;outline:none;color:var(--text);font:inherit;font-weight:600;font-size:14px';
+      valEl.replaceWith(input);
+      input.select();
+      input.focus();
+      const commit = () => {
+        const v = parseInt(input.value, 10);
+        if (!isNaN(v)) hole[field] = Math.max(field === 'score' ? 1 : 0, v);
+        input.replaceWith(valEl);
+        valEl.textContent = hole[field];
+        refreshRecScoreBar(ctx);
+      };
+      input.addEventListener('blur', commit);
+      input.addEventListener('keydown', e => { if (e.key === 'Enter') input.blur(); });
+    });
+  });
 
-    <div class="record-actions">
-      <button class="btn btn-ghost" onclick="state.recordStep=1; renderView('record')">← Back</button>
-      <button class="btn btn-primary btn-lg" onclick="goToReview()">Review & Save →</button>
-    </div>
-  `;
+  // FIR buttons
+  document.querySelectorAll('.fir-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const holeN = +btn.dataset.hole;
+      const hole  = rec.holes.find(h => h.n === holeN);
+      if (!hole) return;
+      const isHit = btn.dataset.fir === 'hit';
+      if ((isHit && hole.fir === true) || (!isHit && hole.fir === false)) {
+        hole.fir = null;
+      } else {
+        hole.fir = isHit;
+      }
+      const group = btn.closest('.fir-group');
+      group.querySelector('.fir-btn.hit').classList.toggle('active', hole.fir === true);
+      group.querySelector('.fir-btn.miss').classList.toggle('active', hole.fir === false);
+      refreshRecScoreBar(ctx);
+    });
+  });
 
-  bindScorecardEvents();
+  const courseSel = document.getElementById('rf-course');
+  if (courseSel) courseSel.addEventListener('change', () => applyRecCourse(ctx, courseSel.value));
+
+  const teeSel = document.getElementById('rf-tee');
+  if (teeSel) teeSel.addEventListener('change', () => applyRecTee(ctx, teeSel.value));
+
+  const dateInput = document.getElementById('rf-date');
+  if (dateInput) dateInput.addEventListener('change', () => { rec.date = dateInput.value || rec.date; });
+
+  document.querySelectorAll('#rf-type-group .round-type-btn').forEach(btn => {
+    btn.addEventListener('click', () => applyRecType(ctx, btn.dataset.type));
+  });
+
+  const searchInput = document.getElementById('rf-search');
+  if (searchInput) {
+    searchInput.addEventListener('input', () => onRecCourseSearch(ctx, searchInput.value));
+    if (rec.search) {
+      searchInput.focus();
+      searchInput.setSelectionRange(searchInput.value.length, searchInput.value.length);
+    }
+  }
+
+  const saveBtn = document.getElementById('rf-save');
+  if (saveBtn) saveBtn.addEventListener('click', () => saveRoundForm(ctx));
+}
+
+function refreshRecScoreBar(ctx) {
+  const rec = ctx.rec;
+  const stats = getRoundStats(rec.holes);
+  const root = document.getElementById(ctx.target === 'page' ? 'view-record' : 'modal-body');
+  if (!root) return;
+  const grossEl = root.querySelector('.rf-bar-gross');
+  const puttsEl = root.querySelector('.rf-bar-putts');
+  const firEl   = root.querySelector('.rf-bar-fir');
+  const girEl   = root.querySelector('.rf-bar-gir');
+  if (grossEl) grossEl.textContent = stats.totalScore;
+  if (puttsEl) puttsEl.textContent = stats.totalPutts;
+  if (firEl)   firEl.textContent = stats.firPct !== null ? stats.firPct + '%' : '—';
+  if (girEl)   girEl.textContent = stats.girPct !== null ? stats.girPct + '%' : '—';
+
+  const front = rec.holes.filter(h => h.n <= 9);
+  const back  = rec.holes.filter(h => h.n > 9);
+  root.querySelectorAll('.subtotal-row').forEach((row, i) => {
+    const hs = i === 0 ? front : back;
+    if (!hs.length) return;
+    const sub = getRoundStats(hs);
+    const cells = row.querySelectorAll('td');
+    cells[1].textContent = sub.totalPar;
+    cells[3].textContent = sub.totalScore;
+    cells[4].textContent = sub.totalPutts;
+    cells[5].textContent = sub.firPct !== null ? sub.firPct + '%' : '';
+    cells[6].textContent = hs.reduce((s, h) => s + h.penalties, 0);
+  });
+}
+
+function saveRoundForm(ctx) {
+  const rec = ctx.rec;
+  const stats = getRoundStats(rec.holes);
+  const isNine = rec.roundType !== 'full';
+  const diff  = isNine
+    ? calc9HoleDifferential(stats.totalScore, rec.courseRating, rec.slope)
+    : calcScoreDifferential(stats.totalScore, rec.courseRating, rec.slope);
+
+  const round = {
+    id: rec.editingId || uid(),
+    date:          rec.date,
+    courseId:      rec.courseId,
+    courseName:    rec.courseName,
+    teeId:         rec.teeId,
+    teeName:       rec.teeName,
+    courseRating:  rec.courseRating,
+    slope:         rec.slope,
+    roundType:     rec.roundType,
+    holes:         rec.holes,
+    totalScore:    stats.totalScore,
+    totalPar:      stats.totalPar,
+    vsPar:         stats.vsPar,
+    totalPutts:    stats.totalPutts,
+    firHit:        stats.firHit,
+    firTotal:      stats.firTotal,
+    firPct:        stats.firPct,
+    scoreDifferential: diff,
+  };
+
+  if (rec.editingId) {
+    const idx = state.rounds.findIndex(r => r.id === rec.editingId);
+    if (idx !== -1) state.rounds[idx] = round;
+  } else {
+    state.rounds.push(round);
+  }
+  state.rounds.sort((a, b) => a.date.localeCompare(b.date));
+  saveState();
+
+  if (rec.editingId) {
+    closeModal();
+    renderHistory();
+  } else {
+    state.rec = null;
+    navigateTo('dashboard');
+  }
 }
 
 function renderScorecardSection(label, holes) {
@@ -587,202 +748,6 @@ function renderSubtotalRow(holes) {
   `;
 }
 
-function bindScorecardEvents() {
-  // Steppers
-  document.querySelectorAll('.stepper').forEach(stepper => {
-    const holeN  = +stepper.dataset.hole;
-    const field  = stepper.dataset.field;
-    const valEl  = stepper.querySelector('.stepper-val');
-
-    stepper.querySelectorAll('.stepper-btn').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const hole = state.rec.holes.find(h => h.n === holeN);
-        if (!hole) return;
-        const inc = btn.dataset.action === 'inc' ? 1 : -1;
-        const min = field === 'score' ? 1 : 0;
-        hole[field] = Math.max(min, (hole[field] || 0) + inc);
-        valEl.textContent = hole[field];
-        refreshScoreBar();
-      });
-    });
-
-    // Tap to edit directly
-    valEl.addEventListener('click', () => {
-      const hole = state.rec.holes.find(h => h.n === holeN);
-      if (!hole) return;
-      const input = document.createElement('input');
-      input.type = 'number';
-      input.value = hole[field];
-      input.min   = field === 'score' ? 1 : 0;
-      input.style.cssText = 'width:36px;text-align:center;background:transparent;border:none;outline:none;color:var(--text);font:inherit;font-weight:600;font-size:14px';
-      valEl.replaceWith(input);
-      input.select();
-      input.focus();
-      const commit = () => {
-        const v = parseInt(input.value, 10);
-        if (!isNaN(v)) hole[field] = Math.max(field === 'score' ? 1 : 0, v);
-        input.replaceWith(valEl);
-        valEl.textContent = hole[field];
-        refreshScoreBar();
-      };
-      input.addEventListener('blur', commit);
-      input.addEventListener('keydown', e => { if (e.key === 'Enter') input.blur(); });
-    });
-  });
-
-  // FIR buttons
-  document.querySelectorAll('.fir-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const holeN = +btn.dataset.hole;
-      const hole  = state.rec.holes.find(h => h.n === holeN);
-      if (!hole) return;
-      const isHit = btn.dataset.fir === 'hit';
-      if ((isHit && hole.fir === true) || (!isHit && hole.fir === false)) {
-        hole.fir = null;
-      } else {
-        hole.fir = isHit;
-      }
-      const group = btn.closest('.fir-group');
-      group.querySelector('.fir-btn.hit').classList.toggle('active', hole.fir === true);
-      group.querySelector('.fir-btn.miss').classList.toggle('active', hole.fir === false);
-      refreshScoreBar();
-    });
-  });
-
-}
-
-function refreshScoreBar() {
-  const stats  = getRoundStats(state.rec.holes);
-  const vpClass = stats.vsPar > 0 ? 'vspar-over' : stats.vsPar < 0 ? 'vspar-under' : 'vspar-even';
-  const totalEl = document.querySelector('.score-bar-total');
-  const vsEl    = document.querySelector('.score-bar-vspar');
-  const puttEl  = document.querySelector('.score-bar .score-bar-meta');
-  if (totalEl) totalEl.textContent = stats.totalScore;
-  if (vsEl)    { vsEl.textContent = fmtVsPar(stats.vsPar); vsEl.className = `score-bar-vspar ${vpClass}`; }
-  if (puttEl)  puttEl.textContent = `${stats.totalPutts} putts`;
-
-  // Refresh subtotal rows
-  const front = state.rec.holes.filter(h => h.n <= 9);
-  const back   = state.rec.holes.filter(h => h.n > 9);
-  document.querySelectorAll('.subtotal-row').forEach((row, i) => {
-    const hs = i === 0 ? front : back;
-    if (!hs.length) return;
-    const sub = getRoundStats(hs);
-    const cells = row.querySelectorAll('td');
-    cells[1].textContent = sub.totalPar;
-    cells[3].textContent = sub.totalScore;
-    cells[4].textContent = sub.totalPutts;
-    cells[5].textContent = sub.firPct !== null ? sub.firPct + '%' : '';
-    cells[6].textContent = hs.reduce((s, h) => s + h.penalties, 0);
-  });
-}
-
-function goToReview() {
-  state.recordStep = 3;
-  renderView('record');
-}
-
-// ── Step 3: Review ───────────────────────────────────────────
-function renderRecordReview(el) {
-  const rec   = state.rec;
-  const stats = getRoundStats(rec.holes);
-  const isNine = rec.roundType !== 'full';
-  const diff  = isNine
-    ? calc9HoleDifferential(stats.totalScore, rec.courseRating, rec.slope)
-    : calcScoreDifferential(stats.totalScore, rec.courseRating, rec.slope);
-
-  const vpClass = stats.vsPar > 0 ? 'vspar-over' : stats.vsPar < 0 ? 'vspar-under' : 'vspar-even';
-
-  el.innerHTML = `
-    <div class="view-title">Review Round</div>
-    ${stepDots(3)}
-
-    <div class="card review-card">
-      <div class="text-dim text-sm mb-8">${fmtDate(rec.date)} · ${rec.courseName}</div>
-      <div class="text-dim text-sm mb-16">${rec.teeName} tees · ${rec.courseRating}/${rec.slope} · ${rec.roundType === 'full' ? '18 holes' : rec.roundType === 'front9' ? 'Front 9' : 'Back 9'}</div>
-
-      <div class="section-title">Score Differential</div>
-      <div class="review-diff">${diff}</div>
-      <div class="text-dim text-sm mt-4">
-        ${isNine ? '9-hole equivalent (doubled)' : '18-hole differential'}
-      </div>
-
-      <div class="review-grid mt-16">
-        <div class="review-stat">
-          <div class="review-stat-val">${stats.totalScore}</div>
-          <div class="review-stat-lbl">Total Score</div>
-        </div>
-        <div class="review-stat">
-          <div class="review-stat-val ${vpClass}">${fmtVsPar(stats.vsPar)}</div>
-          <div class="review-stat-lbl">vs Par</div>
-        </div>
-        <div class="review-stat">
-          <div class="review-stat-val">${stats.totalPutts}</div>
-          <div class="review-stat-lbl">Putts</div>
-        </div>
-        ${stats.firPct !== null ? `
-        <div class="review-stat">
-          <div class="review-stat-val">${stats.firPct}%</div>
-          <div class="review-stat-lbl">FIR</div>
-        </div>` : ''}
-      </div>
-
-      ${function() {
-        const simRounds = [...state.rounds, { scoreDifferential: diff }];
-        const newHcp = calcHandicapIndex(simRounds);
-        const curHcp = calcHandicapIndex(state.rounds);
-        if (newHcp === null) return '';
-        const dir = newHcp < (curHcp || 999) ? '▼' : newHcp > (curHcp || -999) ? '▲' : '—';
-        const cls = newHcp < (curHcp || 999) ? 'text-green' : newHcp > (curHcp || -999) ? 'text-red' : 'text-muted';
-        return `<div class="divider"></div>
-          <div class="text-dim text-sm">New Handicap Index: <span class="${cls} fw-700">${dir} ${newHcp}</span></div>`;
-      }()}
-
-      <div class="record-actions">
-        <button class="btn btn-ghost" onclick="state.recordStep=2; renderView('record')">← Edit Scores</button>
-        <button class="btn btn-gold btn-lg" onclick="saveRound()">Save Round ✓</button>
-      </div>
-    </div>
-  `;
-}
-
-function saveRound() {
-  const rec   = state.rec;
-  const stats = getRoundStats(rec.holes);
-  const isNine = rec.roundType !== 'full';
-  const diff  = isNine
-    ? calc9HoleDifferential(stats.totalScore, rec.courseRating, rec.slope)
-    : calcScoreDifferential(stats.totalScore, rec.courseRating, rec.slope);
-
-  const round = {
-    id: uid(),
-    date:          rec.date,
-    courseId:      rec.courseId,
-    courseName:    rec.courseName,
-    teeId:         rec.teeId,
-    teeName:       rec.teeName,
-    courseRating:  rec.courseRating,
-    slope:         rec.slope,
-    roundType:     rec.roundType,
-    holes:         rec.holes,
-    totalScore:    stats.totalScore,
-    totalPar:      stats.totalPar,
-    vsPar:         stats.vsPar,
-    totalPutts:    stats.totalPutts,
-    firHit:        stats.firHit,
-    firTotal:      stats.firTotal,
-    firPct:        stats.firPct,
-    scoreDifferential: diff,
-  };
-
-  state.rounds.push(round);
-  state.rounds.sort((a, b) => a.date.localeCompare(b.date));
-  saveState();
-
-  state.rec = null;
-  state.recordStep = 1;
-  navigateTo('dashboard');
-}
 
 // ════════════════════════════════════════════════════════════
 //  HISTORY
@@ -1129,164 +1094,11 @@ function deleteRound(id) {
 }
 
 // ── Edit existing round ──────────────────────────────────────
-let _roundDraft = null;
-
 function openRoundEditor(id) {
   const r = state.rounds.find(x => x.id === id);
   if (!r) return;
-  _roundDraft = JSON.parse(JSON.stringify(r));
-  renderRoundEditor();
-}
-
-function renderRoundEditor() {
-  const d = _roundDraft;
-  const stats = getRoundStats(d.holes);
-  const vpClass = stats.vsPar > 0 ? 'vspar-over' : stats.vsPar < 0 ? 'vspar-under' : 'vspar-even';
-  const front = d.holes.filter(h => h.n <= 9);
-  const back  = d.holes.filter(h => h.n > 9);
-
-  document.getElementById('modal-body').innerHTML = `
-    <div class="modal-title">Edit Round</div>
-    <div class="field" style="max-width:200px"><label>Date</label><input class="input" type="date" id="er-date" value="${d.date}"></div>
-    <div class="text-dim text-sm mb-16">${d.courseName} · ${d.teeName} tees · ${d.courseRating}/${d.slope}</div>
-
-    <div class="score-bar">
-      <div>
-        <span class="score-bar-total">${stats.totalScore}</span>
-        <span class="score-bar-meta"> / Par ${stats.totalPar}</span>
-      </div>
-      <div class="flex-center gap-8">
-        <span class="score-bar-vspar ${vpClass}">${fmtVsPar(stats.vsPar)}</span>
-        <span class="score-bar-meta">${stats.totalPutts} putts</span>
-      </div>
-    </div>
-
-    ${front.length ? renderScorecardSection('Front 9', front) : ''}
-    ${back.length  ? renderScorecardSection('Back 9',  back)  : ''}
-
-    <div style="margin-top:20px; display:flex; gap:10px; justify-content:flex-end; flex-wrap:wrap">
-      <button class="btn btn-danger" onclick="deleteRound('${d.id}')">Delete Round</button>
-      <button class="btn btn-ghost" onclick="openRoundModal('${d.id}')">Cancel</button>
-      <button class="btn btn-primary" onclick="saveRoundEdit()">Save Changes</button>
-    </div>
-  `;
-
-  bindRoundEditorEvents();
-}
-
-function bindRoundEditorEvents() {
-  document.querySelectorAll('.stepper').forEach(stepper => {
-    const holeN = +stepper.dataset.hole;
-    const field = stepper.dataset.field;
-    const valEl = stepper.querySelector('.stepper-val');
-
-    stepper.querySelectorAll('.stepper-btn').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const hole = _roundDraft.holes.find(h => h.n === holeN);
-        if (!hole) return;
-        const inc = btn.dataset.action === 'inc' ? 1 : -1;
-        const min = field === 'score' ? 1 : 0;
-        hole[field] = Math.max(min, (hole[field] || 0) + inc);
-        valEl.textContent = hole[field];
-        refreshRoundEditorBar();
-      });
-    });
-
-    valEl.addEventListener('click', () => {
-      const hole = _roundDraft.holes.find(h => h.n === holeN);
-      if (!hole) return;
-      const input = document.createElement('input');
-      input.type = 'number';
-      input.value = hole[field];
-      input.min   = field === 'score' ? 1 : 0;
-      input.style.cssText = 'width:36px;text-align:center;background:transparent;border:none;outline:none;color:var(--text);font:inherit;font-weight:600;font-size:14px';
-      valEl.replaceWith(input);
-      input.select();
-      input.focus();
-      const commit = () => {
-        const v = parseInt(input.value, 10);
-        if (!isNaN(v)) hole[field] = Math.max(field === 'score' ? 1 : 0, v);
-        input.replaceWith(valEl);
-        valEl.textContent = hole[field];
-        refreshRoundEditorBar();
-      };
-      input.addEventListener('blur', commit);
-      input.addEventListener('keydown', e => { if (e.key === 'Enter') input.blur(); });
-    });
-  });
-
-  document.querySelectorAll('.fir-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const holeN = +btn.dataset.hole;
-      const hole  = _roundDraft.holes.find(h => h.n === holeN);
-      if (!hole) return;
-      const isHit = btn.dataset.fir === 'hit';
-      if ((isHit && hole.fir === true) || (!isHit && hole.fir === false)) {
-        hole.fir = null;
-      } else {
-        hole.fir = isHit;
-      }
-      const group = btn.closest('.fir-group');
-      group.querySelector('.fir-btn.hit').classList.toggle('active', hole.fir === true);
-      group.querySelector('.fir-btn.miss').classList.toggle('active', hole.fir === false);
-      refreshRoundEditorBar();
-    });
-  });
-
-}
-
-function refreshRoundEditorBar() {
-  const stats  = getRoundStats(_roundDraft.holes);
-  const vpClass = stats.vsPar > 0 ? 'vspar-over' : stats.vsPar < 0 ? 'vspar-under' : 'vspar-even';
-  const totalEl = document.querySelector('#modal-body .score-bar-total');
-  const vsEl    = document.querySelector('#modal-body .score-bar-vspar');
-  const puttEl  = document.querySelector('#modal-body .score-bar .score-bar-meta');
-  if (totalEl) totalEl.textContent = stats.totalScore;
-  if (vsEl)    { vsEl.textContent = fmtVsPar(stats.vsPar); vsEl.className = `score-bar-vspar ${vpClass}`; }
-  if (puttEl)  puttEl.textContent = `${stats.totalPutts} putts`;
-
-  const front = _roundDraft.holes.filter(h => h.n <= 9);
-  const back  = _roundDraft.holes.filter(h => h.n > 9);
-  document.querySelectorAll('#modal-body .subtotal-row').forEach((row, i) => {
-    const hs = i === 0 ? front : back;
-    if (!hs.length) return;
-    const sub = getRoundStats(hs);
-    const cells = row.querySelectorAll('td');
-    cells[1].textContent = sub.totalPar;
-    cells[3].textContent = sub.totalScore;
-    cells[4].textContent = sub.totalPutts;
-    cells[5].textContent = sub.firPct !== null ? sub.firPct + '%' : '';
-    cells[6].textContent = hs.reduce((s, h) => s + h.penalties, 0);
-  });
-}
-
-function saveRoundEdit() {
-  const d = _roundDraft;
-  d.date = document.getElementById('er-date').value || d.date;
-
-  const stats  = getRoundStats(d.holes);
-  const isNine = d.roundType !== 'full';
-  const diff   = isNine
-    ? calc9HoleDifferential(stats.totalScore, d.courseRating, d.slope)
-    : calcScoreDifferential(stats.totalScore, d.courseRating, d.slope);
-
-  d.totalScore = stats.totalScore;
-  d.totalPar   = stats.totalPar;
-  d.vsPar      = stats.vsPar;
-  d.totalPutts = stats.totalPutts;
-  d.firHit     = stats.firHit;
-  d.firTotal   = stats.firTotal;
-  d.firPct     = stats.firPct;
-  d.scoreDifferential = diff;
-
-  const idx = state.rounds.findIndex(r => r.id === d.id);
-  if (idx === -1) return;
-  state.rounds[idx] = d;
-  state.rounds.sort((a, b) => a.date.localeCompare(b.date));
-  saveState();
-
-  closeModal();
-  renderHistory();
+  paintRecForm({ rec: cloneRoundToRec(r), target: 'modal' });
+  openModal();
 }
 
 // ════════════════════════════════════════════════════════════
