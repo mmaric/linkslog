@@ -42,7 +42,7 @@ const yards = y => y ? (prefs().unit === 'm' ? Math.round(y / 1.0936133) + ' m' 
 
 /* ---------- screen state ---------- */
 const ui = { view: 'home', id: null, stat: '20', q: '', setup: null, form: null, map: null, trail: [] };
-const go = (view, id = null) => { if (ui.view !== view || ui.id !== id) ui.trail.push([ui.view, ui.id]); ui.view = view; ui.id = id; ui.map = null; render(); scrollTo(0, 0); };
+const go = (view, id = null) => { if (ui.view !== view || ui.id !== id) ui.trail.push([ui.view, ui.id]); ui.view = view; ui.id = id; ui.map = null; if (view === 'hole') autoGps(); render(); scrollTo(0, 0); };
 const back = () => { const [v, id] = ui.trail.pop() || ['home', null]; ui.view = v; ui.id = id; ui.map = null; render(); scrollTo(0, 0); };
 let toastTimer;
 const toast = t => { const e = $('#toast'); e.textContent = t; e.className = 'on'; clearTimeout(toastTimer); toastTimer = setTimeout(() => { e.className = ''; }, 2600); };
@@ -217,7 +217,7 @@ V.hole = () => {
   const names = { [-3]: 'Albatross', [-2]: 'Eagle', [-1]: 'Birdie', 0: 'Par', 1: 'Bogey', 2: 'Double', 3: 'Triple' };
   const key = (a1, v, on, t, sub = '') => `<button class="${on ? 'on' : ''}" data-a="${a1}" data-v="${v}" aria-pressed="${on}">${t}${sub ? `<small>${sub}</small>` : ''}</button>`;
   return `<header class="top" style="padding-bottom:10px"><div class="row"><button class="icon" data-a="pause" aria-label="Leave or cancel round">${I.close}</button><p class="grow sm" style="text-align:center">${esc(a.courseName)}</p><button class="chip" style="background:#ffffff26" data-a="go" data-v="card">Card</button></div>
-  <div class="hole"><button class="icon" data-a="step" data-v="-1" aria-label="Previous hole" ${i ? '' : 'style="visibility:hidden"'}>${I.back}</button><div><h1>Hole ${h.n}</h1><p class="dim">Par ${h.par}${h.yards ? ' · ' + yards(h.yards) : ''} · HCP ${h.si}${st > 0 ? ` · ${st} stroke${st > 1 ? 's' : ''}` : ''}</p></div><button class="icon" data-a="step" data-v="1" aria-label="Next hole" ${i < a.holes.length - 1 ? '' : 'style="visibility:hidden"'}>${I.next}</button></div></header>
+  <div class="hole"><button class="icon" data-a="step" data-v="-1" aria-label="Previous hole" ${i ? '' : 'style="visibility:hidden"'}>${I.back}</button><div><h1>Hole ${h.n}</h1><p class="dim">Par ${h.par}<span id="cardyd">${cardYards()}</span> · HCP ${h.si}${st > 0 ? ` · ${st} stroke${st > 1 ? 's' : ''}` : ''}</p></div><button class="icon" data-a="step" data-v="1" aria-label="Next hole" ${i < a.holes.length - 1 ? '' : 'style="visibility:hidden"'}>${I.next}</button></div></header>
   <div class="gps" id="gps">${gpsStrip()}</div>
   <div class="pad"><div class="ask"><h2>Score</h2></div><div class="keys k5">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => key('score', n, h.score === n, n, n === 1 ? 'Ace' : names[n - h.par] || vs(n - h.par))).join('')}${key('score', 'more', h.score > 9, h.score > 9 ? h.score : '10+', h.score > 9 ? 'Tap for +1' : 'More')}</div>
   <div class="ask"><h2>Putts</h2><span class="dim sm">${Engine.gir(h) == null ? '' : Engine.gir(h) ? 'Green in regulation' : 'Missed the green'}</span></div><div class="keys k6">${[0, 1, 2, 3, 4, 5].map(n => key('putts', n, h.putts === n, n)).join('')}</div>
@@ -235,7 +235,7 @@ V.card = () => {
 
 V.settings = () => bar('Settings') + `<div class="pad stack" style="padding-top:16px"><div class="card stack"><h2>Distances</h2><div class="seg">${[['yd', 'Yards'], ['m', 'Metres']].map(([v, t]) => `<button class="${prefs().unit === v ? 'on' : ''}" data-a="unit" data-v="${v}">${t}</button>`).join('')}</div></div>
   <div class="card stack"><h2>Your rounds</h2><p class="dim sm">${Store.synced() ? 'Saved privately with this page in your Claude account.' : 'Saved only on this phone. Make a backup now and then, because deleting the app deletes them.'}</p><button class="btn alt" data-a="backup">Make a backup</button><button class="btn alt" data-a="pickFile">Import a file</button><button class="btn alt" data-a="paste">Paste a backup</button><input type="file" id="file" accept=".json,application/json" hidden></div>
-  <p class="note">Import also takes the file from Export JSON in the desktop Linkslog. Rounds you already have are skipped.</p><p class="dim sm">Hole maps come from OpenStreetMap contributors. Aerial photos come from Esri and its imagery partners. When you download a map or open aerial view, the course's position is sent to those services. Your scores are not.</p></div>`;
+  <p class="note">Import also takes the file from Export JSON in the desktop Linkslog. Rounds you already have are skipped.</p><p class="dim sm">Hole maps come from OpenStreetMap contributors. Aerial photos come from Esri and its imagery partners. The app downloads a course map when you start a round there. That, and opening aerial view, sends the course's position to those services. Your scores are not.</p></div>`;
 
 /* ---------- GPS ---------- */
 const gps = { pos: null, acc: null, watch: null, err: '' };
@@ -245,7 +245,7 @@ function startGps() {
   if (!navigator.geolocation) { gps.err = 'This browser has no GPS'; return refreshGps(); }
   if (gps.watch != null) return;
   gps.err = '';
-  gps.watch = navigator.geolocation.watchPosition(p => { gps.pos = [p.coords.latitude, p.coords.longitude]; gps.acc = p.coords.accuracy; gps.err = ''; refreshGps(); },
+  gps.watch = navigator.geolocation.watchPosition(p => { if (p.coords.accuracy > 100) return; gps.pos = [p.coords.latitude, p.coords.longitude]; gps.acc = p.coords.accuracy; gps.err = ''; refreshGps(); },
     e => { gps.err = e.code === 1 ? 'Location is off for this app' : 'Looking for GPS…'; if (e.code === 1) { stopGps(); setPref({ gps: false }); } refreshGps(); }, { enableHighAccuracy: true, maximumAge: 2000, timeout: 20000 });
   navigator.wakeLock?.request('screen').then(l => { lock = l; }).catch(() => {});
 }
@@ -259,17 +259,22 @@ function origin(g) {
   if (gps.pos && Geo.dist(gps.pos, g.green.c) < 900) return { p: gps.pos, live: true };
   return g.line ? { p: g.line[0], live: false } : null;
 }
+// GPS runs by itself during a round, so distances always start from where the player stands.
+const autoGps = () => { if (HOSTED && active() && !active().editing && prefs().gps !== false) startGps(); };
+const liveOn = g => { const o = g && origin(g); return o && o.live ? o : null; };
+// The scorecard yardage is only a guide, so it goes away once there is a live distance.
+const cardYards = () => { const h = here(); return h.yards && !liveOn(holeGeo()) ? ` · ${yards(h.yards)} on card` : ''; };
 function gpsStrip() {
-  const g = holeGeo(), o = g && origin(g);
+  const g = holeGeo(), o = liveOn(g), map = g ? '<button data-a="map">Map</button>' : '<button data-a="greenHelp">Set green</button>';
   if (o) {
-    const d = Geo.green(o.p, g.green);
-    return `<div><b>${len(d.front)}</b><span>Front</span></div><div><b class="mid">${len(d.mid)}</b><span>${o.live ? 'Middle' : 'From the tee'}</span></div><div><b>${len(d.back)}</b><span>Back</span></div><div class="stack" style="gap:6px"><button data-a="map">Map</button>${HOSTED && gps.watch == null ? '<button data-a="gpsOn">Turn on GPS</button>' : ''}</div>`;
+    const d = Geo.green(o.p, g.green), rough = gps.acc > 15 ? `, ±${len(gps.acc)}` : '';
+    return `<div><b>${len(d.front)}</b><span>Front</span></div><div><b class="mid">${len(d.mid)}</b><span>From you${rough}</span></div><div><b>${len(d.back)}</b><span>Back</span></div>${map}`;
   }
   if (!HOSTED) return `<span style="grid-column:1/-1">Live GPS distances work in the home-screen version</span>`;
-  const msg = gps.err || (gps.watch == null ? 'See your distance to the green' : g ? 'Too far from this green for a distance' : gps.pos ? 'No green saved for this hole' : 'Looking for GPS…');
-  return `<span style="grid-column:1/4;text-align:start;font-size:15px;color:#fff">${msg}</span>${gps.watch == null ? '<button data-a="gpsOn">Turn on GPS</button>' : g ? '' : `<button data-a="greenHelp">Set green</button>`}`;
+  const msg = gps.err || (gps.watch == null ? 'Turn on GPS to measure from where you stand' : !g ? 'No green saved for this hole' : gps.pos ? 'You are too far from this hole to measure' : 'Finding where you are…');
+  return `<span style="grid-column:1/4;text-align:start;font-size:15px;color:#fff">${msg}</span>${gps.watch == null ? '<button data-a="gpsOn">Turn on GPS</button>' : map}`;
 }
-function refreshGps() { const e = $('#gps'); if (e && ui.view === 'hole') e.innerHTML = gpsStrip(); if (ui.map) drawMap(); }
+function refreshGps() { const e = $('#gps'); if (e && ui.view === 'hole') { e.innerHTML = gpsStrip(); $('#cardyd').textContent = cardYards(); } if (ui.map) drawMap(); }
 
 function openMap() { ui.map = { target: null, photo: prefs().photo ?? true, ball: ui.map?.ball }; const e = document.createElement('div'); e.id = 'map'; document.body.append(e); drawMap(); }
 function closeMap() { ui.map = null; $('#map')?.remove(); }
@@ -386,7 +391,8 @@ const begin = () => {
   const pick = c.holes.map((h, i) => ({ n: h.n, par: h.par, si: h.si, yards: t.yards?.[i] ?? null, score: null, putts: null, fir: null, pen: 0, sand: false, shots: [] })).filter(h => s.type === 'full' || (s.type === 'front9' ? h.n < 10 : h.n > 9));
   if (!pick.length) return toast('This course has no back nine');
   Store.set('active', { id: uid(), ts: Date.now(), date: s.date, courseId: c.id, courseName: c.name, teeId: t.id, teeName: t.name, rating: t.rating, slope: t.slope, type: s.type, holes: pick, at: 0, hcp: Engine.courseHandicap(calc().index, t, Engine.sum(pick, h => h.par), s.type !== 'full') });
-  ui.trail = []; if (HOSTED && prefs().gps) startGps(); go('hole');
+  ui.trail = []; go('hole');
+  if (HOSTED && !Store.get('geo-' + c.id)) getMap(c.id);
 };
 const saveRound = () => {
   const { at, hcp, editing, ...r } = active();
@@ -426,7 +432,7 @@ const A = {
   round: v => go('round', v), course: v => go('course', v), stat: v => { ui.stat = v; render(); }, unit: v => { setPref({ unit: v }); render(); },
   hole: v => { const a = active(); a.at = a.holes.findIndex(h => h.n === +v); Store.set('active', a); go('hole'); },
   step: v => { const a = active(); a.at = Math.max(0, Math.min(a.holes.length - 1, (a.at || 0) + +v)); Store.set('active', a); render(); scrollTo(0, 0); },
-  leave: () => { ui.trail = []; ui.view = 'home'; render(); scrollTo(0, 0); },
+  leave: () => { stopGps(); ui.trail = []; ui.view = 'home'; render(); scrollTo(0, 0); },
   score: v => editHole(h => { h.score = v === 'more' ? Math.max(10, (h.score || 0) + 1) : h.score === +v ? null : +v; }),
   putts: v => editHole(h => { h.putts = h.putts === +v ? null : +v; }), fir: v => editHole(h => { h.fir = h.fir === v ? null : v; }),
   pen: () => editHole(h => { h.pen = ((h.pen || 0) + 1) % 5; }), sand: () => editHole(h => { h.sand = !h.sand; }),
@@ -475,7 +481,8 @@ const A = {
   hideCourse: v => confirmSheet('Remove this course?', 'Rounds you played there stay in your history.', 'Remove course', () => { Store.set('course-' + v, { ...course(v), hidden: true }); A.tab('courses'); }),
   getMap, placeGreens, edDone: () => { ui.map = null; render(); }, edStep: v => { const n = course(ui.map.id).holes.length; ui.map.i = (ui.map.i + +v + n) % n; const g = Store.get('geo-' + ui.map.id)?.holes[ui.map.i + 1]; if (g) ui.map.at = g.green.c; drawEditor(); }, edZoom: v => { ui.map.z = Math.max(14, Math.min(19, ui.map.z + +v)); drawEditor(); },
   gpsOn: () => { setPref({ gps: true }); startGps(); refreshGps(); }, map: openMap, closeMap, photo: () => { ui.map.photo = !ui.map.photo; setPref({ photo: ui.map.photo }); drawMap(); },
-  greenHelp: () => sheet(`<h2>Set this green</h2><p class="dim">Download the course map to fill in every hole, or stand in the middle of the green and save the spot. The app remembers it for next time.</p><button class="btn" data-a="mapNow">Download course map</button><button class="btn alt" data-a="markGreen">Save where I am standing</button><button class="btn alt" data-a="closeSheet">Cancel</button>`),
+  greenHelp: () => sheet(`<h2>Set this green</h2><p class="dim">GPS measures from you to the green, so the app needs to know where the green is. You only do this once.</p><button class="btn" data-a="mapNow">Download course map</button><button class="btn alt" data-a="placeNow">Place greens on a photo</button><button class="btn alt" data-a="markGreen">Save where I am standing</button><button class="btn alt" data-a="closeSheet">Cancel</button>`),
+  placeNow: () => { closeSheet(); placeGreens(active().courseId); },
   mapNow: () => { closeSheet(); getMap(active().courseId); },
   markGreen: () => { if (!gps.pos || gps.acc > 25) return toast('GPS is not accurate enough yet. Wait a moment.'); const a = active(), g = Store.get('geo-' + a.courseId) || { holes: {} }; g.holes[here().n] = { ...g.holes[here().n], green: { c: gps.pos }, mine: true }; Store.set('geo-' + a.courseId, g); closeSheet(); refreshGps(); toast('Green saved'); },
   shotStart: () => { ui.map.ball = gps.pos; drawMap(); toast('Walk to your ball, then save the shot'); },
@@ -513,6 +520,6 @@ function render() {
 }
 
 render();
-if (active()) { ui.view = 'hole'; render(); if (HOSTED && prefs().gps) startGps(); }
+if (active()) { ui.view = 'hole'; autoGps(); render(); }
 Store.connect().then(changed => { if (changed && !ui.form && $('#sheet').hidden) render(); });
 if (HOSTED) { navigator.serviceWorker?.register('sw.js').catch(() => {}); navigator.storage?.persist?.(); }
