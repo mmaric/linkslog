@@ -50,7 +50,7 @@ let onYes = null;
 const sheet = html => { $('#sheet').innerHTML = `<div role="dialog" aria-modal="true">${html}</div>`; $('#sheet').hidden = false; };
 const closeSheet = () => { $('#sheet').hidden = true; onYes = null; };
 const confirmSheet = (title, text, yes, fn, warn = true) => {
-  sheet(`<h2>${esc(title)}</h2><p class="dim">${esc(text)}</p><button class="btn ${warn ? 'warn' : ''}" data-a="yes">${esc(yes)}</button><button class="btn alt" data-a="closeSheet">Cancel</button>`);
+  sheet(`<h2>${esc(title)}</h2><p class="dim">${esc(text)}</p><button class="btn ${warn ? 'warn' : ''}" data-a="yes">${esc(yes)}</button><button class="btn alt" data-a="closeSheet">Go back</button>`);
   onYes = fn;
 };
 
@@ -109,7 +109,7 @@ V.home = () => {
   return `<section class="hero"><div class="row"><h2 class="grow">Handicap index</h2><button class="icon" data-a="go" data-v="settings" aria-label="Settings">${I.gear}</button></div>
     <button data-a="go" data-v="handicap" aria-label="Handicap details"><div class="idx">${idx(c.index)}</div></button><p>${line}</p>
     <svg class="hill" viewBox="0 0 400 130" aria-hidden="true"><path d="M0 92C70 40 150 52 220 78s120 18 180-22v74H0z" fill="#1a5a41"/><path d="M0 112c90-34 190-26 260-8s100 6 140-8v34H0z" fill="#27794f"/><ellipse cx="312" cy="82" rx="46" ry="9" fill="#58b368"/><path d="M314 82V24" stroke="#fff" stroke-width="2.5"/><path d="M315 24l30 10-30 10z" fill="#ffc83d"/><ellipse cx="314" cy="82" rx="5" ry="1.8" fill="#0f3d2e"/><circle cx="286" cy="80" r="3" fill="#fff"/></svg></section>
-  <div class="pad"><div class="lift">${a ? `<button class="btn flag" data-a="go" data-v="hole">${I.play}Resume ${esc(a.courseName)}</button>` : `<button class="btn flag" data-a="play">${I.play}Start a round</button>`}</div>
+  <div class="pad"><div class="lift">${a ? `<button class="btn flag" data-a="go" data-v="hole">${I.play}Resume ${esc(a.courseName)}</button><button class="link" style="display:block;margin:6px auto 0;color:var(--under)" data-a="discard">${a.editing ? 'Discard changes' : 'Cancel round'}</button>` : `<button class="btn flag" data-a="play">${I.play}Start a round</button>`}</div>
     ${rs.length ? `<div class="head"><h2>Last ${Math.min(20, rs.length)} rounds</h2><button class="link" data-a="tab" data-v="stats">All stats</button></div>
     <div class="card tiles"><div><b>${fx(s.avg)}</b><span>Score</span></div><div><b>${pc(s.fir)}</b><span>Fairways</span></div><div><b>${pc(s.gir)}</b><span>Greens</span></div><div><b>${fx(s.putts)}</b><span>Putts</span></div></div>
     <div class="head"><h2>Recent rounds</h2><button class="link" data-a="tab" data-v="rounds">See all</button></div><div class="list">${rs.slice(-3).reverse().map(r => roundRow(r, c)).join('')}</div>`
@@ -216,7 +216,7 @@ V.hole = () => {
   const st = Engine.strokes(a.hcp, a.holes)[h.n], over = Engine.sum(played, x => x.score - x.par);
   const names = { [-3]: 'Albatross', [-2]: 'Eagle', [-1]: 'Birdie', 0: 'Par', 1: 'Bogey', 2: 'Double', 3: 'Triple' };
   const key = (a1, v, on, t, sub = '') => `<button class="${on ? 'on' : ''}" data-a="${a1}" data-v="${v}" aria-pressed="${on}">${t}${sub ? `<small>${sub}</small>` : ''}</button>`;
-  return `<header class="top" style="padding-bottom:10px"><div class="row"><button class="icon" data-a="leave" aria-label="Close">${I.close}</button><p class="grow sm" style="text-align:center">${esc(a.courseName)}</p><button class="chip" style="background:#ffffff26" data-a="go" data-v="card">Card</button></div>
+  return `<header class="top" style="padding-bottom:10px"><div class="row"><button class="icon" data-a="pause" aria-label="Leave or cancel round">${I.close}</button><p class="grow sm" style="text-align:center">${esc(a.courseName)}</p><button class="chip" style="background:#ffffff26" data-a="go" data-v="card">Card</button></div>
   <div class="hole"><button class="icon" data-a="step" data-v="-1" aria-label="Previous hole" ${i ? '' : 'style="visibility:hidden"'}>${I.back}</button><div><h1>Hole ${h.n}</h1><p class="dim">Par ${h.par}${h.yards ? ' · ' + yards(h.yards) : ''} · HCP ${h.si}${st > 0 ? ` · ${st} stroke${st > 1 ? 's' : ''}` : ''}</p></div><button class="icon" data-a="step" data-v="1" aria-label="Next hole" ${i < a.holes.length - 1 ? '' : 'style="visibility:hidden"'}>${I.next}</button></div></header>
   <div class="gps" id="gps">${gpsStrip()}</div>
   <div class="pad"><div class="ask"><h2>Score</h2></div><div class="keys k5">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => key('score', n, h.score === n, n, n === 1 ? 'Ace' : names[n - h.par] || vs(n - h.par))).join('')}${key('score', 'more', h.score > 9, h.score > 9 ? h.score : '10+', h.score > 9 ? 'Tap for +1' : 'More')}</div>
@@ -230,7 +230,7 @@ V.card = () => {
   const a = active(); if (!a) return V.home();
   const left = a.holes.filter(h => !h.score).length;
   return bar(a.courseName, `${day(a.date)} · ${a.teeName} tees`) + `<div class="pad stack" style="padding-top:16px"><div class="card tiles"><div><b>${Engine.gross(a) || '–'}</b><span>Score</span></div><div><b>${vs(Engine.gross(a) - Engine.roundPar(a))}</b><span>To par</span></div><div><b>${Engine.sum(a.holes, h => h.putts || 0)}</b><span>Putts</span></div><div><b>${a.hcp ?? '–'}</b><span>Strokes</span></div></div>${scorecard(a.holes, a.hcp, true)}<p class="dim sm">Tap a hole number to change it.</p>
-  <button class="btn warn" data-a="discard">${a.editing ? 'Discard changes' : 'Discard round'}</button></div><div class="dock"><button class="btn" data-a="finish">${left ? `Finish with ${left} hole${left > 1 ? 's' : ''} blank` : a.editing ? 'Save changes' : 'Save round'}</button></div>`;
+  <button class="btn warn" data-a="discard">${a.editing ? 'Discard changes' : 'Cancel round'}</button></div><div class="dock"><button class="btn" data-a="finish">${left ? `Finish with ${left} hole${left > 1 ? 's' : ''} blank` : a.editing ? 'Save changes' : 'Save round'}</button></div>`;
 };
 
 V.settings = () => bar('Settings') + `<div class="pad stack" style="padding-top:16px"><div class="card stack"><h2>Distances</h2><div class="seg">${[['yd', 'Yards'], ['m', 'Metres']].map(([v, t]) => `<button class="${prefs().unit === v ? 'on' : ''}" data-a="unit" data-v="${v}">${t}</button>`).join('')}</div></div>
@@ -382,7 +382,7 @@ async function getMap(id) {
 const editHole = f => { const a = active(); f(a.holes[Math.min(a.at || 0, a.holes.length - 1)], a); Store.set('active', a); render(); };
 const begin = () => {
   const s = ui.setup, c = course(s.courseId), t = c.tees.find(x => x.id === s.teeId);
-  if (active()) return toast('Finish or discard the round in progress first');
+  if (active()) return toast('Finish or cancel the round in progress first');
   const pick = c.holes.map((h, i) => ({ n: h.n, par: h.par, si: h.si, yards: t.yards?.[i] ?? null, score: null, putts: null, fir: null, pen: 0, sand: false, shots: [] })).filter(h => s.type === 'full' || (s.type === 'front9' ? h.n < 10 : h.n > 9));
   if (!pick.length) return toast('This course has no back nine');
   Store.set('active', { id: uid(), ts: Date.now(), date: s.date, courseId: c.id, courseName: c.name, teeId: t.id, teeName: t.name, rating: t.rating, slope: t.slope, type: s.type, holes: pick, at: 0, hcp: Engine.courseHandicap(calc().index, t, Engine.sum(pick, h => h.par), s.type !== 'full') });
@@ -439,8 +439,13 @@ const A = {
     if (left) return confirmSheet('Save with blank holes?', 'The round will be in your history and stats, but it will not count toward your handicap.', 'Save round', saveRound, false);
     saveRound();
   },
-  discard: () => { const e = active().editing; confirmSheet(e ? 'Discard your changes?' : 'Discard this round?', e ? 'The saved round stays as it was.' : 'The scores you entered will be deleted.', 'Discard', () => { Store.del('active'); stopGps(); A.leave(); }); },
-  editRound: v => { if (active()) return toast('Finish or discard the round in progress first'); const r = Store.get('round-' + v), per = calc().per[v]; Store.set('active', { ...structuredClone(r), at: 0, editing: true, hcp: Engine.courseHandicap(per?.before, r, Engine.roundPar(r), Engine.isNine(r)) }); go('card'); },
+  pause: () => {
+    const a = active(), n = a.holes.filter(h => h.score).length;
+    sheet(`<h2>${a.editing ? 'Stop editing?' : 'Leave this round?'}</h2><p class="dim">${a.editing ? 'You can come back to your changes, or drop them and keep the round as it was.' : n ? `You have scored ${n} hole${n > 1 ? 's' : ''}. You can come back and finish, or cancel the round and delete those scores.` : 'You can come back and play it later, or cancel it.'}</p><button class="btn" data-a="closeSheet">Keep ${a.editing ? 'editing' : 'playing'}</button><button class="btn alt" data-a="leaveLater">Finish it later</button><button class="btn warn" data-a="discard">${a.editing ? 'Discard changes' : 'Cancel round'}</button>`);
+  },
+  leaveLater: () => { closeSheet(); A.leave(); },
+  discard: () => { const e = active().editing, drop = () => { Store.del('active'); stopGps(); closeSheet(); A.leave(); toast(e ? 'Changes discarded' : 'Round cancelled'); }; if (!e && !active().holes.some(h => h.score)) return drop(); confirmSheet(e ? 'Discard your changes?' : 'Cancel this round?', e ? 'The saved round stays as it was.' : 'The scores you entered will be deleted.', e ? 'Discard changes' : 'Cancel round', drop); },
+  editRound: v => { if (active()) return toast('Finish or cancel the round in progress first'); const r = Store.get('round-' + v), per = calc().per[v]; Store.set('active', { ...structuredClone(r), at: 0, editing: true, hcp: Engine.courseHandicap(per?.before, r, Engine.roundPar(r), Engine.isNine(r)) }); go('card'); },
   exclude: v => { const r = Store.get('round-' + v); Store.set('round-' + v, { ...r, excluded: !r.excluded }); render(); },
   delRound: v => confirmSheet('Delete this round?', 'Your handicap and stats will be worked out again without it.', 'Delete round', () => { Store.del('round-' + v); back(); toast('Round deleted'); }),
   editCourse: v => {

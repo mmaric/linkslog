@@ -1,5 +1,5 @@
 // Keeps the app working with no signal. Shows the saved copy at once and refreshes it in the background.
-const CACHE = 'linkslog-3';
+const CACHE = 'linkslog-4';
 const FILES = ['./', 'index.html', 'style.css', 'courses.js', 'engine.js', 'geo.js', 'store.js', 'app.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys()
