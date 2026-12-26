@@ -12,7 +12,7 @@ const fx = (n, d = 1, u = '') => n == null ? '–' : n.toFixed(d) + u;
 const pc = n => n == null ? '–' : n + '%';
 const TYPES = { full: '18 holes', front9: 'Front 9', back9: 'Back 9' };
 const CLUBS = ['Driver', '3 wood', '5 wood', 'Hybrid', '3 iron', '4 iron', '5 iron', '6 iron', '7 iron', '8 iron', '9 iron', 'PW', 'GW', 'SW', 'LW'];
-const VERSION = 6;
+const VERSION = 7;
 const HOSTED = window.top === window; // the live location and maps need the home-screen version
 
 const I = Object.fromEntries(Object.entries({
@@ -266,17 +266,27 @@ function origin(g) {
 }
 // GPS runs by itself during a round, so distances always start from where the player stands.
 const autoGps = () => { if (HOSTED && active() && !active().editing && prefs().gps !== false) startGps(); };
-// The scorecard yardage is only a guide, so it goes away once the app knows where the player is.
-const cardYards = () => { const h = here(); return h.yards && !gps.pos ? ` · ${yards(h.yards)} on card` : ''; };
+// How far away the player is when that is too far to be playing this hole, otherwise 0.
+function away() {
+  if (!gps.pos) return 0;
+  const g = holeGeo(), at = course(active().courseId)?.at, d = g ? Geo.dist(gps.pos, g.green.c) : at ? Geo.dist(gps.pos, at) : 0;
+  return d >= (g ? NEAR : 3000) ? d : 0;
+}
+// The heading carries the scorecard yardage unless the strip below shows it or a live distance.
+const cardYards = () => { const h = here(); return h.yards && !away() && !(gps.pos && holeGeo()) ? ` · ${yards(h.yards)} on card` : ''; };
 function gpsStrip() {
   if (!HOSTED) return `<span style="grid-column:1/-1">Live GPS distances work in the home-screen version</span>`;
   const g = holeGeo(), btn = g ? '<button data-a="map">Map</button>' : '<button data-a="greenHelp">Set green</button>', rough = gps.acc > 15 ? `, ±${len(gps.acc)}` : '';
   const say = (msg, b = btn) => `<span style="grid-column:1/4;text-align:start;font-size:15px;color:#fff">${msg}</span>${b}`;
   if (gps.watch == null) return say(gps.err || 'Turn on GPS to measure from where you stand', '<button data-a="gpsOn">Turn on GPS</button>');
   if (!gps.pos) return say(gps.err || 'Finding where you are…');
-  if (!g) { const at = course(active().courseId)?.at; return say(`No green saved for this hole.${at ? ` You are ${far(Geo.dist(gps.pos, at))} from the course.` : ' GPS is on.'}`); }
+  const gone = away(), y = here().yards;
+  if (gone) {
+    const why = `You are ${far(gone)} away, too far for GPS.`;
+    return y ? `<div><b class="mid">${prefs().unit === 'm' ? Math.round(y / 1.0936133) : y}</b><span>Scorecard</span></div><span style="grid-column:2/4;text-align:start;padding:0 10px;font-size:15px;color:#fff">${why} Showing scorecard ${prefs().unit === 'm' ? 'metres' : 'yards'}.</span>${btn}` : say(why);
+  }
+  if (!g) return say('No green saved for this hole. GPS is on.');
   const d = Geo.green(gps.pos, g.green);
-  if (d.mid >= NEAR) return `<div style="grid-column:1/4;text-align:start"><b class="mid">${far(d.mid)}</b><span>From you to this green</span></div>${btn}`;
   return `<div><b>${len(d.front)}</b><span>Front</span></div><div><b class="mid">${len(d.mid)}</b><span>From you${rough}</span></div><div><b>${len(d.back)}</b><span>Back</span></div>${btn}`;
 }
 function refreshGps() { const e = $('#gps'); if (e && ui.view === 'hole') { e.innerHTML = gpsStrip(); $('#cardyd').textContent = cardYards(); } if (ui.map) drawMap(); }
