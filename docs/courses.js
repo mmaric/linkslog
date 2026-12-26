@@ -5,6 +5,7 @@
 const COURSES = [
   {
     id: 'crosswinds',
+    at: [43.44668, -79.91272],
     name: 'Crosswinds Golf & Country Club',
     location: 'Burlington, ON',
     par: 72,
@@ -64,6 +65,7 @@ const COURSES = [
 
   {
     id: 'whirlpool',
+    at: [43.12891, -79.06625],
     name: 'Whirlpool Golf Course',
     location: 'Niagara Falls, ON',
     par: 72,
@@ -118,6 +120,7 @@ const COURSES = [
 
   {
     id: 'grandniagara',
+    at: [43.03608, -79.13093],
     name: 'Grand Niagara Resort',
     location: 'Niagara Falls, ON',
     par: 72,
@@ -172,6 +175,7 @@ const COURSES = [
 
   {
     id: 'dragonsfire',
+    at: [43.38139, -79.95294],
     name: "Dragon's Fire Golf Club",
     location: 'Hamilton, ON',
     par: 72,
@@ -227,6 +231,7 @@ const COURSES = [
   // Handicap/SI not shown on scorecard — update via Edit Course if known.
   {
     id: 'hiddenlake-old',
+    at: [43.37637, -79.88284],
     name: 'Hidden Lake Golf – Old Course',
     location: 'Burlington, ON',
     par: 71,
@@ -277,6 +282,7 @@ const COURSES = [
   // Yardages/par/SI: official 2026 scorecard (willowvalleygolf.com). Ratings/slopes: men's values per GolfPass.
   {
     id: 'willowvalley',
+    at: [43.16381, -79.90184],
     name: 'Willow Valley Golf Course',
     location: 'Mount Hope, ON',
     par: 72,
@@ -327,6 +333,7 @@ const COURSES = [
   // Yardages/par/SI: official scorecard (pipersheath.com). Ratings/slopes: men's values (BlueGolf), yardages match.
   {
     id: 'pipersheath',
+    at: [43.52987, -79.76746],
     name: "Piper's Heath Golf Club",
     location: 'Milton, ON',
     par: 72,
@@ -381,6 +388,7 @@ const COURSES = [
 
   {
     id: 'standrewsvalley',
+    at: [44.0262, -79.466],
     name: "St. Andrew's Valley Golf Club",
     location: 'Aurora, ON',
     par: 72,

@@ -184,7 +184,7 @@ V.course = id => {
   return bar(c.name, `${c.location} · Par ${c.par}`) + `<div class="pad stack" style="padding-top:16px"><button class="btn" data-a="playAt" data-v="${esc(id)}">${I.play}Play here</button>
   ${s.rounds ? `<div class="card tiles"><div><b>${fx(s.avg)}</b><span>Average</span></div><div><b>${s.best ?? '–'}</b><span>Best</span></div><div><b>${pc(s.gir)}</b><span>Greens</span></div><div><b>${fx(s.putts)}</b><span>Putts</span></div></div>` : ''}
   ${hard.length ? `<div class="card"><h2>Your toughest holes here</h2>${hard.slice(0, 3).map(h => `<div class="kv"><span>Hole ${h.n} <span class="dim sm">Par ${h.par}</span></span><b>${vs(+h.avg.toFixed(1))}</b></div>`).join('')}</div>` : ''}
-  <div class="card stack"><h2>GPS map</h2><p class="dim sm">${n ? `${n} of ${c.holes.length} holes have a saved green. They work without a signal.` : HOSTED ? 'Download the greens and hazards before you play. They then work without a signal.' : 'Hole maps and live distances work in the home-screen version of the app.'}</p>${HOSTED ? `<button class="btn alt" data-a="getMap" data-v="${esc(id)}">${n ? 'Update map' : 'Download map'}</button>` : ''}</div>
+  <div class="card stack"><h2>GPS map</h2><p class="dim sm">${n ? `${n} of ${c.holes.length} holes have a saved green. They work without a signal.` : HOSTED ? 'Download the greens and hazards before you play. They then work without a signal.' : 'Hole maps and live distances work in the home-screen version of the app.'}</p>${HOSTED ? `<button class="btn alt" data-a="getMap" data-v="${esc(id)}">${n ? 'Update map' : 'Download map'}</button><button class="btn alt" data-a="placeGreens" data-v="${esc(id)}">Place greens on a photo</button>` : ''}</div>
   <div class="card"><h2>Tees</h2>${c.tees.map(t => `<div class="kv"><span class="row"><span class="dot" style="background:${esc(t.color || '#ccc')}"></span>${esc(t.name)}</span><span class="dim">${t.yards ? yards(Engine.sum(t.yards)) + ' · ' : ''}${t.rating} / ${t.slope}</span></div>`).join('')}</div>
   ${rs.length ? `<div class="list">${[...rs].reverse().map(r => roundRow(r, k)).join('')}</div>` : ''}
   <button class="btn alt" data-a="editCourse" data-v="${esc(id)}">Edit course</button></div>`;
@@ -275,6 +275,7 @@ function openMap() { ui.map = { target: null, photo: prefs().photo ?? true, ball
 function closeMap() { ui.map = null; $('#map')?.remove(); }
 
 function drawMap() {
+  if (ui.map?.edit) return drawEditor();
   const g = holeGeo(), el = $('#map'); if (!g || !el) return closeMap();
   const o = origin(g), h = here(), c = g.green.c, tee = g.line ? g.line[0] : o.p;
   const W = innerWidth, H = innerHeight, flat = p => Geo.xy(p, c), t0 = flat(tee), ang = -Math.PI / 2 - Math.atan2(-t0[1], -t0[0]);
@@ -318,6 +319,48 @@ function drawMap() {
   el.querySelector('.foot').innerHTML = `${hz.length ? `<div class="row">${hz.map(x => `<span class="chip">${x.kind} ${x.side} ${len(x.reach)}–${len(x.carry)}</span>`).join('')}</div>` : ''}<div class="row">${o.live ? (ball ? `<button class="btn flag" data-a="shotEnd">Save shot: ${len(Geo.dist(ball, o.p))} ${prefs().unit}</button>` : '<button class="btn flag" data-a="shotStart">Track a shot from here</button>') : '<span class="sm">Tap the hole to measure to any spot.</span>'}</div>${ui.map.photo ? '<span style="font-size:13px;opacity:.8">Imagery: Esri, Maxar, Earthstar Geographics</span>' : '<span style="font-size:13px;opacity:.8">Map data © OpenStreetMap contributors</span>'}`;
 }
 
+// Placing greens by hand on an aerial photo, for courses OpenStreetMap has not mapped.
+const world = ([a, o], z) => { const n = 256 * 2 ** z; return [(o + 180) / 360 * n, (1 - Math.asinh(Math.tan(a * Math.PI / 180)) / Math.PI) / 2 * n]; };
+const unworld = ([x, y], z) => { const n = 256 * 2 ** z; return [Math.atan(Math.sinh(Math.PI * (1 - 2 * y / n))) * 180 / Math.PI, x / n * 360 - 180]; };
+async function placeGreens(id) {
+  const c = course(id), geo = Store.get('geo-' + id) || { holes: {} };
+  let at = c.at || Object.values(geo.holes)[0]?.green.c;
+  if (!at) { toast('Finding the course…'); at = await Geo.find(c).catch(() => null); }
+  if (!at) at = await new Promise(r => navigator.geolocation.getCurrentPosition(p => r([p.coords.latitude, p.coords.longitude]), () => r(null), { timeout: 10000 }));
+  if (!at) return toast('Could not find this course. Try again when you are there.');
+  const next = c.holes.findIndex(h => !geo.holes[h.n]);
+  ui.map = { edit: true, id, at, z: 16, i: Math.max(0, next) };
+  const e = document.createElement('div'); e.id = 'map'; document.body.append(e);
+  e.innerHTML = `<div class="tiles-layer"></div><div class="bar"><button class="icon" data-a="edDone" aria-label="Close">${I.close}</button><h2 class="grow"></h2><button class="chip" data-a="edZoom" data-v="-1" aria-label="Zoom out">−</button><button class="chip" data-a="edZoom" data-v="1" aria-label="Zoom in">+</button></div><div class="foot"><p class="ed-tip"></p><div class="row"><button class="btn alt" data-a="edStep" data-v="-1">Previous</button><button class="btn alt" data-a="edStep" data-v="1">Next</button></div><span style="font-size:13px;opacity:.8">Imagery: Esri, Maxar, Earthstar Geographics</span></div>`;
+  const layer = e.firstChild; let from = null, moved = false;
+  layer.onpointerdown = v => { layer.setPointerCapture(v.pointerId); from = { x: v.clientX, y: v.clientY, w: world(ui.map.at, ui.map.z) }; moved = false; };
+  layer.onpointermove = v => { if (!from) return; const dx = v.clientX - from.x, dy = v.clientY - from.y; if (Math.hypot(dx, dy) > 8) moved = true; if (moved) { ui.map.at = unworld([from.w[0] - dx, from.w[1] - dy], ui.map.z); drawEditor(); } };
+  layer.onpointercancel = () => { from = null; };
+  layer.onpointerup = v => {
+    if (!from) return; from = null; if (moved) return;
+    const m = ui.map, w = world(m.at, m.z), h = c.holes[m.i], g = Store.get('geo-' + id) || { holes: {} };
+    g.holes[h.n] = { green: { c: unworld([w[0] + v.clientX - innerWidth / 2, w[1] + v.clientY - innerHeight / 2], m.z) }, mine: true };
+    Store.set('geo-' + id, g); if (m.i < c.holes.length - 1) m.i++; else toast('That is the last hole. Close to finish.'); drawEditor();
+  };
+  drawEditor();
+}
+function drawEditor() {
+  const m = ui.map, el = $('#map'), c = course(m.id), g = Store.get('geo-' + m.id) || { holes: {} }, W = innerWidth, H = innerHeight, w = world(m.at, m.z), x0 = w[0] - W / 2, y0 = w[1] - H / 2, layer = el.firstChild, keep = {};
+  layer.querySelectorAll('img').forEach(i => { keep[i.dataset.k] = i; });
+  const want = new Set();
+  for (let x = Math.floor(x0 / 256); x * 256 < x0 + W; x++) for (let y = Math.floor(y0 / 256); y * 256 < y0 + H; y++) {
+    const k = `${m.z}/${y}/${x}`; want.add(k); let i = keep[k];
+    if (!i) { i = new Image(256, 256); i.dataset.k = k; i.alt = ''; i.draggable = false; i.src = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/' + k; layer.prepend(i); }
+    i.style.transform = `translate(${Math.round(x * 256 - x0)}px,${Math.round(y * 256 - y0)}px)`;
+  }
+  Object.entries(keep).forEach(([k, i]) => { if (!want.has(k)) i.remove(); });
+  layer.querySelectorAll('b').forEach(b => b.remove());
+  Object.entries(g.holes).forEach(([n, h]) => { const p = world(h.green.c, m.z), b = document.createElement('b'); b.textContent = n; b.style.transform = `translate(${p[0] - x0 - 14}px,${p[1] - y0 - 14}px)`; layer.append(b); });
+  const h = c.holes[m.i];
+  el.querySelector('h2').textContent = `Green ${h.n}`;
+  el.querySelector('.ed-tip').textContent = `${g.holes[h.n] ? 'Saved. Tap again to move it.' : `Tap the middle of green ${h.n} (par ${h.par}).`} Drag to move the photo.`;
+}
+
 async function getMap(id) {
   const c = course(id), old = Store.get('geo-' + id);
   toast('Downloading the course map…');
@@ -329,10 +372,10 @@ async function getMap(id) {
       if (p) geo = await Geo.fetchCourse(c, [p.coords.latitude, p.coords.longitude]);
     }
     const n = Object.keys(geo.holes).length;
-    if (!n) return toast('This course is not mapped yet. Use Set green as you play.');
+    if (!n) return toast('No map exists for this course yet. Place the greens on a photo instead.');
     Object.entries(old?.holes || {}).forEach(([k, v]) => { if (v.mine) geo.holes[k] = { ...geo.holes[k], green: v.green, mine: true }; });
     Store.set('geo-' + id, geo); render(); toast(`Map saved for ${n} hole${n > 1 ? 's' : ''}`);
-  } catch (e) { console.warn(e); toast('The map server did not answer. Try again in a minute.'); }
+  } catch (e) { console.warn(e); toast('The map server did not answer. Try again, or place the greens on a photo.'); }
 }
 
 /* ---------- actions ---------- */
@@ -421,7 +464,8 @@ const A = {
     Store.set('course-' + f.id, f); back(); toast('Course saved');
   },
   hideCourse: v => confirmSheet('Remove this course?', 'Rounds you played there stay in your history.', 'Remove course', () => { Store.set('course-' + v, { ...course(v), hidden: true }); A.tab('courses'); }),
-  getMap, gpsOn: () => { setPref({ gps: true }); startGps(); refreshGps(); }, map: openMap, closeMap, photo: () => { ui.map.photo = !ui.map.photo; setPref({ photo: ui.map.photo }); drawMap(); },
+  getMap, placeGreens, edDone: () => { ui.map = null; render(); }, edStep: v => { const n = course(ui.map.id).holes.length; ui.map.i = (ui.map.i + +v + n) % n; const g = Store.get('geo-' + ui.map.id)?.holes[ui.map.i + 1]; if (g) ui.map.at = g.green.c; drawEditor(); }, edZoom: v => { ui.map.z = Math.max(14, Math.min(19, ui.map.z + +v)); drawEditor(); },
+  gpsOn: () => { setPref({ gps: true }); startGps(); refreshGps(); }, map: openMap, closeMap, photo: () => { ui.map.photo = !ui.map.photo; setPref({ photo: ui.map.photo }); drawMap(); },
   greenHelp: () => sheet(`<h2>Set this green</h2><p class="dim">Download the course map to fill in every hole, or stand in the middle of the green and save the spot. The app remembers it for next time.</p><button class="btn" data-a="mapNow">Download course map</button><button class="btn alt" data-a="markGreen">Save where I am standing</button><button class="btn alt" data-a="closeSheet">Cancel</button>`),
   mapNow: () => { closeSheet(); getMap(active().courseId); },
   markGreen: () => { if (!gps.pos || gps.acc > 25) return toast('GPS is not accurate enough yet. Wait a moment.'); const a = active(), g = Store.get('geo-' + a.courseId) || { holes: {} }; g.holes[here().n] = { ...g.holes[here().n], green: { c: gps.pos }, mine: true }; Store.set('geo-' + a.courseId, g); closeSheet(); refreshGps(); toast('Green saved'); },

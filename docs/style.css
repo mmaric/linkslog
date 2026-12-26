@@ -101,6 +101,8 @@ input,select,textarea{font:16px/1.3 inherit;font-family:inherit;color:var(--ink)
 #map .fmb b{font:700 24px/1 var(--round);display:block}#map .fmb .mid{font-size:42px}#map .fmb span{font-size:13px;color:#c4dccf}
 #map .foot{position:absolute;inset:auto 0 0;padding:12px 14px calc(14px + env(safe-area-inset-bottom));display:grid;gap:8px;background:linear-gradient(#06200f00,#06200fd9 30%)}
 #map .foot .row{overflow-x:auto}#map .foot .chip{flex:none}
+#map .tiles-layer{position:absolute;inset:0;touch-action:none;user-select:none;-webkit-user-select:none}#map .tiles-layer img{position:absolute;pointer-events:none}
+#map .tiles-layer b{position:absolute;width:28px;height:28px;border-radius:50%;background:var(--flag);color:#2a1f00;display:grid;place-items:center;font:700 14px/1 var(--round);pointer-events:none;border:2px solid #fff}
 
 /* sheet */
 #sheet{position:fixed;inset:0;z-index:20;background:#0008;display:grid;align-items:end}
