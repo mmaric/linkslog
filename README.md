@@ -23,6 +23,16 @@ On desktop (≥768px) the app switches to a left sidebar and, in History, a mast
 - **Dark / Light / System theme** — picks up your OS preference or lets you override it
 - **Export & Import** — back up your rounds as JSON and restore them on any machine
 
+## iPhone app
+
+`docs/` holds a separate phone version: one-hole-at-a-time scoring, handicap, stats, hole maps and GPS distances. It is plain HTML, CSS and JavaScript with no build step, works offline, and keeps rounds on the phone. It reads the file from Export JSON in the desktop app.
+
+To host it, turn on GitHub Pages for the `docs` folder, open the address in Safari, then choose Share, Add to Home Screen. Run its tests with `node --test test/engine.test.js`.
+
+Its handicap can differ from the desktop app's: it leaves out the old 0.96 multiplier, which the World Handicap System dropped, and it caps each hole at net double bogey.
+
+Hole maps come from OpenStreetMap contributors (ODbL). Aerial photos come from Esri.
+
 ## Tech
 
 Vanilla HTML, CSS, and JavaScript — no build step, no framework, no npm. A minimal Node.js server handles local file persistence. [Chart.js](https://www.chartjs.org/) is loaded via CDN for trend charts.
@@ -72,7 +82,7 @@ To add courses to the built-in database, edit `courses.js`.
 
 ## Roadmap
 
-- [ ] PWA support (install to home screen, offline play)
+- [x] PWA support (install to home screen, offline play)
 - [ ] Auto-fill course data (ratings, slope, yardages) from an open course database
 - [ ] Community-contributed course database
 
