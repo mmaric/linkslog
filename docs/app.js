@@ -399,8 +399,12 @@ function importData(text) {
   try {
     const d = JSON.parse(text), have = new Set(rounds().map(r => r.id)); let n = 0;
     (d.rounds || []).map(Engine.normalise).filter(r => r && r.id && /^\d{4}-\d\d-\d\d$/.test(r.date) && !have.has(r.id)).forEach(r => { Store.set('round-' + r.id, r); n++; });
-    const known = new Set(courses().map(c => c.id));
-    [...(d.customCourses || []), ...(d.courses || [])].filter(c => c && c.id && Array.isArray(c.holes) && Array.isArray(c.tees) && !known.has(c.id)).forEach(c => Store.set('course-' + c.id, c));
+    // Added courses, and edits to built-in ones, unless this phone already has its own version.
+    [...(d.customCourses || []), ...Object.values(d.courseOverrides || {}), ...(d.courses || [])].forEach(c => {
+      if (!c || !c.id || !Array.isArray(c.holes) || !Array.isArray(c.tees) || Store.get('course-' + c.id)) return;
+      const base = COURSES.find(x => x.id === c.id), core = x => JSON.stringify([x.name, x.holes, x.tees]);
+      if (!base || core(base) !== core(c)) Store.set('course-' + c.id, { ...(base?.at && { at: base.at }), ...c });
+    });
     closeSheet(); render(); toast(n ? `Imported ${n} round${n > 1 ? 's' : ''}` : 'No new rounds in that backup');
   } catch { toast('That is not a Linkslog backup'); }
 }
