@@ -12,6 +12,7 @@ const fx = (n, d = 1, u = '') => n == null ? '–' : n.toFixed(d) + u;
 const pc = n => n == null ? '–' : n + '%';
 const TYPES = { full: '18 holes', front9: 'Front 9', back9: 'Back 9' };
 const CLUBS = ['Driver', '3 wood', '5 wood', 'Hybrid', '3 iron', '4 iron', '5 iron', '6 iron', '7 iron', '8 iron', '9 iron', 'PW', 'GW', 'SW', 'LW'];
+const VERSION = 6;
 const HOSTED = window.top === window; // the live location and maps need the home-screen version
 
 const I = Object.fromEntries(Object.entries({
@@ -38,6 +39,7 @@ let calcFor = null, calcOut = null;
 const calc = () => { const rs = rounds(), k = JSON.stringify(rs); if (k !== calcFor) { calcFor = k; calcOut = Engine.compute(rs); } return calcOut; };
 const conv = m => prefs().unit === 'm' ? m : m * 1.0936133;
 const len = m => m == null ? '–' : Math.round(conv(m));
+const far = m => m < 900 ? `${len(m)} ${prefs().unit}` : (m / 1000).toFixed(m < 1e4 ? 1 : 0) + ' km';
 const yards = y => y ? (prefs().unit === 'm' ? Math.round(y / 1.0936133) + ' m' : y + ' yd') : '';
 
 /* ---------- screen state ---------- */
@@ -235,7 +237,8 @@ V.card = () => {
 
 V.settings = () => bar('Settings') + `<div class="pad stack" style="padding-top:16px"><div class="card stack"><h2>Distances</h2><div class="seg">${[['yd', 'Yards'], ['m', 'Metres']].map(([v, t]) => `<button class="${prefs().unit === v ? 'on' : ''}" data-a="unit" data-v="${v}">${t}</button>`).join('')}</div></div>
   <div class="card stack"><h2>Your rounds</h2><p class="dim sm">${Store.synced() ? 'Saved privately with this page in your Claude account.' : 'Saved only on this phone. Make a backup now and then, because deleting the app deletes them.'}</p><button class="btn alt" data-a="backup">Make a backup</button><button class="btn alt" data-a="pickFile">Import a file</button><button class="btn alt" data-a="paste">Paste a backup</button><input type="file" id="file" accept=".json,application/json" hidden></div>
-  <p class="note">Import also takes the file from Export JSON in the desktop Linkslog. Rounds you already have are skipped.</p><p class="dim sm">Hole maps come from OpenStreetMap contributors. Aerial photos come from Esri and its imagery partners. The app downloads a course map when you start a round there. That, and opening aerial view, sends the course's position to those services. Your scores are not.</p></div>`;
+  ${HOSTED ? `<div class="card"><h2>GPS check</h2><p class="dim sm" id="gpscheck" style="margin:6px 0 12px">Shows where your phone thinks you are, so you can test it anywhere.</p><button class="btn alt" data-a="gpsCheck">Check GPS now</button></div>` : ''}
+  <p class="note">Import also takes the file from Export JSON in the desktop Linkslog. Rounds you already have are skipped.</p><p class="dim sm">Hole maps come from OpenStreetMap contributors. Aerial photos come from Esri and its imagery partners. The app downloads a course map when you start a round there. That, and opening aerial view, sends the course's position to those services. Your scores are not.</p><p class="dim sm">Version ${VERSION}</p></div>`;
 
 /* ---------- GPS ---------- */
 const gps = { pos: null, acc: null, watch: null, err: '' };
@@ -245,7 +248,7 @@ function startGps() {
   if (!navigator.geolocation) { gps.err = 'This browser has no GPS'; return refreshGps(); }
   if (gps.watch != null) return;
   gps.err = '';
-  gps.watch = navigator.geolocation.watchPosition(p => { if (p.coords.accuracy > 100) return; gps.pos = [p.coords.latitude, p.coords.longitude]; gps.acc = p.coords.accuracy; gps.err = ''; refreshGps(); },
+  gps.watch = navigator.geolocation.watchPosition(p => { if (p.coords.accuracy > 100 && gps.pos && gps.acc < 100) return; gps.pos = [p.coords.latitude, p.coords.longitude]; gps.acc = p.coords.accuracy; gps.err = ''; refreshGps(); },
     e => { gps.err = e.code === 1 ? 'Location is off for this app' : 'Looking for GPS…'; if (e.code === 1) { stopGps(); setPref({ gps: false }); } refreshGps(); }, { enableHighAccuracy: true, maximumAge: 2000, timeout: 20000 });
   navigator.wakeLock?.request('screen').then(l => { lock = l; }).catch(() => {});
 }
@@ -254,25 +257,27 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && gp
 
 const here = () => { const a = active(); return a.holes[Math.min(a.at || 0, a.holes.length - 1)]; };
 const holeGeo = () => { const a = active(); return a && Store.get('geo-' + a.courseId)?.holes[here().n]; };
-// Measures from the player when they are on the hole, otherwise from the tee.
+// Distances always start from the player. Only the hole picture falls back to the tee,
+// because a picture that reached from home to the course would show nothing.
+const NEAR = 900;
 function origin(g) {
-  if (gps.pos && Geo.dist(gps.pos, g.green.c) < 900) return { p: gps.pos, live: true };
-  return g.line ? { p: g.line[0], live: false } : null;
+  if (gps.pos && Geo.dist(gps.pos, g.green.c) < NEAR) return { p: gps.pos, live: true };
+  return g.line ? { p: g.line[0], live: false } : { p: Geo.unxy([0, 300], g.green.c), live: false };
 }
 // GPS runs by itself during a round, so distances always start from where the player stands.
 const autoGps = () => { if (HOSTED && active() && !active().editing && prefs().gps !== false) startGps(); };
-const liveOn = g => { const o = g && origin(g); return o && o.live ? o : null; };
-// The scorecard yardage is only a guide, so it goes away once there is a live distance.
-const cardYards = () => { const h = here(); return h.yards && !liveOn(holeGeo()) ? ` · ${yards(h.yards)} on card` : ''; };
+// The scorecard yardage is only a guide, so it goes away once the app knows where the player is.
+const cardYards = () => { const h = here(); return h.yards && !gps.pos ? ` · ${yards(h.yards)} on card` : ''; };
 function gpsStrip() {
-  const g = holeGeo(), o = liveOn(g), map = g ? '<button data-a="map">Map</button>' : '<button data-a="greenHelp">Set green</button>';
-  if (o) {
-    const d = Geo.green(o.p, g.green), rough = gps.acc > 15 ? `, ±${len(gps.acc)}` : '';
-    return `<div><b>${len(d.front)}</b><span>Front</span></div><div><b class="mid">${len(d.mid)}</b><span>From you${rough}</span></div><div><b>${len(d.back)}</b><span>Back</span></div>${map}`;
-  }
   if (!HOSTED) return `<span style="grid-column:1/-1">Live GPS distances work in the home-screen version</span>`;
-  const msg = gps.err || (gps.watch == null ? 'Turn on GPS to measure from where you stand' : !g ? 'No green saved for this hole' : gps.pos ? 'You are too far from this hole to measure' : 'Finding where you are…');
-  return `<span style="grid-column:1/4;text-align:start;font-size:15px;color:#fff">${msg}</span>${gps.watch == null ? '<button data-a="gpsOn">Turn on GPS</button>' : map}`;
+  const g = holeGeo(), btn = g ? '<button data-a="map">Map</button>' : '<button data-a="greenHelp">Set green</button>', rough = gps.acc > 15 ? `, ±${len(gps.acc)}` : '';
+  const say = (msg, b = btn) => `<span style="grid-column:1/4;text-align:start;font-size:15px;color:#fff">${msg}</span>${b}`;
+  if (gps.watch == null) return say(gps.err || 'Turn on GPS to measure from where you stand', '<button data-a="gpsOn">Turn on GPS</button>');
+  if (!gps.pos) return say(gps.err || 'Finding where you are…');
+  if (!g) { const at = course(active().courseId)?.at; return say(`No green saved for this hole.${at ? ` You are ${far(Geo.dist(gps.pos, at))} from the course.` : ' GPS is on.'}`); }
+  const d = Geo.green(gps.pos, g.green);
+  if (d.mid >= NEAR) return `<div style="grid-column:1/4;text-align:start"><b class="mid">${far(d.mid)}</b><span>From you to this green</span></div>${btn}`;
+  return `<div><b>${len(d.front)}</b><span>Front</span></div><div><b class="mid">${len(d.mid)}</b><span>From you${rough}</span></div><div><b>${len(d.back)}</b><span>Back</span></div>${btn}`;
 }
 function refreshGps() { const e = $('#gps'); if (e && ui.view === 'hole') { e.innerHTML = gpsStrip(); $('#cardyd').textContent = cardYards(); } if (ui.map) drawMap(); }
 
@@ -320,8 +325,9 @@ function drawMap() {
   const svg = el.querySelector('svg'); svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.innerHTML = art;
   el.querySelector('h2').textContent = `Hole ${h.n} · Par ${h.par}`;
   el.querySelector('[data-a=photo]').textContent = ui.map.photo ? 'Drawn' : 'Aerial';
-  el.querySelector('.fmb').innerHTML = `<div><span>Back</span><b>${len(d.back)}</b></div><div><b class="mid">${len(d.mid)}</b><span>${o.live ? prefs().unit === 'm' ? 'metres' : 'yards' : 'from tee'}</span></div><div><b>${len(d.front)}</b><span>Front</span></div>`;
-  el.querySelector('.foot').innerHTML = `${hz.length ? `<div class="row">${hz.map(x => `<span class="chip">${x.kind} ${x.side} ${len(x.reach)}–${len(x.carry)}</span>`).join('')}</div>` : ''}<div class="row">${o.live ? (ball ? `<button class="btn flag" data-a="shotEnd">Save shot: ${len(Geo.dist(ball, o.p))} ${prefs().unit}</button>` : '<button class="btn flag" data-a="shotStart">Track a shot from here</button>') : '<span class="sm">Tap the hole to measure to any spot.</span>'}</div>${ui.map.photo ? '<span style="font-size:13px;opacity:.8">Imagery: Esri, Maxar, Earthstar Geographics</span>' : '<span style="font-size:13px;opacity:.8">Map data © OpenStreetMap contributors</span>'}`;
+  el.querySelector('.fmb').innerHTML = o.live ? `<div><span>Back</span><b>${len(d.back)}</b></div><div><b class="mid">${len(d.mid)}</b><span>${prefs().unit === 'm' ? 'metres' : 'yards'} from you</span></div><div><b>${len(d.front)}</b><span>Front</span></div>`
+    : `<div><b>${gps.pos ? far(Geo.dist(gps.pos, c)) : '–'}</b><span>${gps.pos ? 'from you' : 'GPS off'}</span></div>`;
+  el.querySelector('.foot').innerHTML = `${hz.length ? `<div class="row">${hz.map(x => `<span class="chip">${x.kind} ${x.side} ${len(x.reach)}–${len(x.carry)}</span>`).join('')}</div>` : ''}<div class="row">${o.live ? (ball ? `<button class="btn flag" data-a="shotEnd">Save shot: ${len(Geo.dist(ball, o.p))} ${prefs().unit}</button>` : '<button class="btn flag" data-a="shotStart">Track a shot from here</button>') : `<span class="sm">You are not on this hole, so the lines here start at ${g.line ? 'the tee' : 'a point short of the green'}. On the course they start from you.</span>`}</div>${ui.map.photo ? '<span style="font-size:13px;opacity:.8">Imagery: Esri, Maxar, Earthstar Geographics</span>' : '<span style="font-size:13px;opacity:.8">Map data © OpenStreetMap contributors</span>'}`;
 }
 
 // Placing greens by hand on an aerial photo, for courses OpenStreetMap has not mapped.
@@ -479,6 +485,13 @@ const A = {
     Store.set('course-' + f.id, f); back(); toast('Course saved');
   },
   hideCourse: v => confirmSheet('Remove this course?', 'Rounds you played there stay in your history.', 'Remove course', () => { Store.set('course-' + v, { ...course(v), hidden: true }); A.tab('courses'); }),
+  gpsCheck: () => {
+    const out = $('#gpscheck'); out.textContent = 'Finding where you are…';
+    navigator.geolocation.getCurrentPosition(p => {
+      const at = [p.coords.latitude, p.coords.longitude], n = courses().filter(c => c.at).map(c => [c.name, Geo.dist(at, c.at)]).sort((a, b) => a[1] - b[1])[0];
+      out.textContent = `GPS works, accurate to about ${far(p.coords.accuracy)}.${n ? ` The nearest course in the app is ${n[0]}, ${far(n[1])} away.` : ''}`; setPref({ gps: true });
+    }, e => { out.textContent = e.code === 1 ? 'Location is blocked. On your iPhone, open Settings, Privacy & Security, Location Services, Safari Websites, and choose While Using the App.' : 'No position yet. Go near a window or outside and try again.'; }, { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 });
+  },
   getMap, placeGreens, edDone: () => { ui.map = null; render(); }, edStep: v => { const n = course(ui.map.id).holes.length; ui.map.i = (ui.map.i + +v + n) % n; const g = Store.get('geo-' + ui.map.id)?.holes[ui.map.i + 1]; if (g) ui.map.at = g.green.c; drawEditor(); }, edZoom: v => { ui.map.z = Math.max(14, Math.min(19, ui.map.z + +v)); drawEditor(); },
   gpsOn: () => { setPref({ gps: true }); startGps(); refreshGps(); }, map: openMap, closeMap, photo: () => { ui.map.photo = !ui.map.photo; setPref({ photo: ui.map.photo }); drawMap(); },
   greenHelp: () => sheet(`<h2>Set this green</h2><p class="dim">GPS measures from you to the green, so the app needs to know where the green is. You only do this once.</p><button class="btn" data-a="mapNow">Download course map</button><button class="btn alt" data-a="placeNow">Place greens on a photo</button><button class="btn alt" data-a="markGreen">Save where I am standing</button><button class="btn alt" data-a="closeSheet">Cancel</button>`),
