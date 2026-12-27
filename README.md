@@ -31,7 +31,7 @@ To host it, turn on GitHub Pages for the `docs` folder, open the address in Safa
 
 Its handicap can differ from the desktop app's: it leaves out the old 0.96 multiplier, which the World Handicap System dropped, and it caps each hole at net double bogey.
 
-Hole maps come from OpenStreetMap contributors (ODbL). Aerial photos come from Esri.
+Hole maps come from OpenStreetMap contributors (ODbL). Aerial photos come from Esri. The typeface is Archivo, under the SIL Open Font License (`docs/archivo-OFL.txt`).
 
 ## Tech
 
