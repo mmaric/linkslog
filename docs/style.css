@@ -83,7 +83,7 @@ select{background-image:linear-gradient(45deg,#0000 50%,var(--ink) 50%),linear-g
 .keys.k3 button,.keys.k2 button{font-size:16px;font-weight:600;font-stretch:100%;min-height:46px;letter-spacing:0}
 .keys button.on{background:var(--pick);color:var(--on-pick);box-shadow:inset 0 0 0 2px var(--on-pick);font-weight:700}.keys .on small{color:inherit}
 .dock{position:fixed;inset:auto 0 0;background:var(--card);border-top:2px solid var(--ink);padding:10px max(16px,calc(50vw - 284px)) calc(10px + env(safe-area-inset-bottom));display:flex;gap:10px;align-items:center;z-index:4}
-.dock .btn{flex:1;min-height:54px}.tot{min-width:84px}.tot b{display:block;font-size:32px}.tot .dim{font-size:14px;margin-top:2px}
+.dock .btn{flex:1;min-height:54px}.tot{min-width:84px;min-height:54px;text-align:left}.tot b{display:block;font-size:32px}.tot .off{font-size:16px;font-stretch:88%;text-decoration:underline;text-underline-offset:3px;line-height:1.3;letter-spacing:0;white-space:nowrap}.tot .dim{display:block;font-size:14px;margin-top:2px}
 
 /* scorecard */
 .sc{width:100%;border-collapse:collapse;table-layout:fixed;font-size:14px;font-stretch:82%;text-align:center;background:var(--card);border:2px solid var(--ink)}

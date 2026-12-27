@@ -1,6 +1,6 @@
 // Keeps the app working with no signal. Loads the newest version when there is a connection,
 // and the saved copy when there is none or it is slow.
-const CACHE = 'linkslog-8';
+const CACHE = 'linkslog-9';
 const FILES = ['./', 'index.html', 'style.css', 'archivo.woff2', 'courses.js', 'engine.js', 'geo.js', 'store.js', 'app.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE)
   .then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));

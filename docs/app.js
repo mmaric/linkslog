@@ -12,7 +12,7 @@ const fx = (n, d = 1, u = '') => n == null ? '–' : n.toFixed(d) + u;
 const pc = n => n == null ? '–' : n + '%';
 const TYPES = { full: '18 holes', front9: 'Front 9', back9: 'Back 9' };
 const CLUBS = ['Driver', '3 wood', '5 wood', 'Hybrid', '3 iron', '4 iron', '5 iron', '6 iron', '7 iron', '8 iron', '9 iron', 'PW', 'GW', 'SW', 'LW'];
-const VERSION = 8;
+const VERSION = 9;
 const HOSTED = window.top === window; // the live location and maps need the home-screen version
 
 const I = Object.fromEntries(Object.entries({
@@ -103,7 +103,7 @@ function drawCharts() {
   });
 }
 
-function scorecard(holes, hcp, tap) {
+function scorecard(holes, hcp, tap, hide) {
   const st = Engine.strokes(hcp, holes), yes = '<svg class="tick" viewBox="0 0 14 14" role="img" aria-label="Yes"><path d="M2 7.5l3.5 3.5L12 3.5"/></svg>';
   const miss = { H: yes, L: '<span role="img" aria-label="Missed left">←</span>', R: '<span role="img" aria-label="Missed right">→</span>', M: '<span role="img" aria-label="Missed">✗</span>' };
   const part = (l, name) => {
@@ -111,7 +111,7 @@ function scorecard(holes, hcp, tap) {
     const row = (t, f, tot, cls = '') => `<tr class="${cls}"><th scope="row">${t}</th>${l.map(h => `<td>${f(h)}</td>`).join('')}<td>${tot}</td></tr>`, add = f => Engine.sum(l, f);
     return `<table class="sc${tap ? ' tap' : ''}"><tr class="hd"><th scope="col">Hole</th>${l.map(h => `<th scope="col">${tap ? `<button data-a="hole" data-v="${h.n}" aria-label="Hole ${h.n}">${h.n}</button>` : h.n}</th>`).join('')}<th scope="col">${name}</th></tr>
     ${l.some(h => h.yards) ? row(prefs().unit === 'm' ? 'Metres' : 'Yards', h => h.yards ? parseInt(yards(h.yards)) : '', parseInt(yards(add(h => h.yards || 0))), 'lo') : ''}${row('Par', h => h.par, add(h => h.par))}
-    ${row('HCP', h => h.si + (st[h.n] > 0 ? `<b class="st" aria-label="${st[h.n]} received">${'•'.repeat(st[h.n])}</b>` : ''), '', 'lo')}${row('Score', mark, add(h => h.score || 0) || '', 'big')}
+    ${row('HCP', h => h.si + (st[h.n] > 0 ? `<b class="st" aria-label="${st[h.n]} received">${'•'.repeat(st[h.n])}</b>` : ''), '', 'lo')}${row('Score', mark, hide ? '' : add(h => h.score || 0) || '', 'big')}
     ${row('Putts', h => h.putts ?? '', add(h => h.putts || 0) || '')}${row('Fairway', h => h.par < 4 ? '' : miss[h.fir] || '', l.filter(h => h.fir === 'H').length)}${row('Green', h => Engine.gir(h) ? yes : '', l.filter(Engine.gir).length)}${l.some(h => h.pen) ? row('Penalty', h => h.pen || '', add(h => h.pen || 0)) : ''}</table>`;
   };
   return part(holes.filter(h => h.n < 10), 'Out') + part(holes.filter(h => h.n > 9), 'In');
@@ -246,13 +246,13 @@ V.hole = () => {
   <div class="ask"><h2>Putts</h2><span class="dim sm">${Engine.gir(h) == null ? '' : Engine.gir(h) ? 'Green in regulation' : 'Missed the green'}</span></div><div class="keys k6">${[0, 1, 2, 3, 4, 5].map(n => key('putts', n, h.putts === n, n)).join('')}</div>
   ${h.par > 3 ? `<div class="ask"><h2>Tee shot</h2></div><div class="keys k3">${key('fir', 'L', h.fir === 'L', 'Left')}${key('fir', 'H', h.fir === 'H', 'Fairway')}${key('fir', 'R', h.fir === 'R', 'Right')}</div>` : ''}
   <div class="keys k2" style="margin-top:6px">${key('pen', '', h.pen > 0, h.pen ? `${h.pen} penalt${h.pen > 1 ? 'ies' : 'y'}` : 'Penalty')}${key('sand', '', !!h.sand, 'Greenside bunker')}</div></div>
-  <div class="dock"><div class="tot"><b>${played.length ? vs(over) : 'E'}</b><div class="dim">${played.length ? Engine.sum(played, x => x.score) + ' thru ' + played.length : 'To par'}</div></div>${i ? `<button class="icon box" data-a="step" data-v="-1" aria-label="Previous hole">${I.back}</button>` : ''}${i === a.holes.length - 1 || !left ? `<button class="btn" data-a="go" data-v="card">Review round</button>` : `<button class="btn" data-a="step" data-v="1">Hole ${a.holes[i + 1].n}</button>`}</div>`;
+  <div class="dock"><button class="tot" data-a="total" aria-label="${prefs().hideTotal ? 'Show' : 'Hide'} total score">${prefs().hideTotal ? `<b class="off">Show total</b><span class="dim">${played.length ? 'Thru ' + played.length : 'Hidden'}</span>` : `<b>${played.length ? vs(over) : 'E'}</b><span class="dim">${played.length ? Engine.sum(played, x => x.score) + ' thru ' + played.length : 'To par'}</span>`}</button>${i ? `<button class="icon box" data-a="step" data-v="-1" aria-label="Previous hole">${I.back}</button>` : ''}${i === a.holes.length - 1 || !left ? `<button class="btn" data-a="go" data-v="card">Review round</button>` : `<button class="btn" data-a="step" data-v="1">Hole ${a.holes[i + 1].n}</button>`}</div>`;
 };
 
 V.card = () => {
   const a = active(); if (!a) return V.home();
-  const left = a.holes.filter(h => !h.score).length;
-  return bar(a.courseName, `${day(a.date)} · ${a.teeName} tees`) + `<div class="pad stack" >${total(Engine.gross(a) || '–', [[vs(Engine.gross(a) - Engine.roundPar(a)), 'To par'], [Engine.sum(a.holes, h => h.putts || 0), 'Putts'], [a.hcp ?? '–', 'Strokes']])}${scorecard(a.holes, a.hcp, true)}<p class="dim sm">Tap a hole number to change it.</p>
+  const left = a.holes.filter(h => !h.score).length, hide = !!prefs().hideTotal && left > 0; // the finished card always adds up
+  return bar(a.courseName, `${day(a.date)} · ${a.teeName} tees`) + `<div class="pad stack" >${hide ? '<button class="btn alt" data-a="total">Show total score</button>' : total(Engine.gross(a) || '–', [[vs(Engine.gross(a) - Engine.roundPar(a)), 'To par'], [Engine.sum(a.holes, h => h.putts || 0), 'Putts'], [a.hcp ?? '–', 'Strokes']])}${scorecard(a.holes, a.hcp, true, hide)}<p class="dim sm">Tap a hole number to change it.</p>
   <button class="btn warn" data-a="discard">${a.editing ? 'Discard changes' : 'Cancel round'}</button></div><div class="dock"><button class="btn" data-a="finish">${left ? `Finish with ${left} hole${left > 1 ? 's' : ''} blank` : a.editing ? 'Save changes' : 'Save round'}</button></div>`;
 };
 
@@ -475,6 +475,7 @@ const A = {
   round: v => go('round', v), course: v => go('course', v), stat: v => { ui.stat = v; render(); }, unit: v => { setPref({ unit: v }); render(); },
   hole: v => { const a = active(); a.at = a.holes.findIndex(h => h.n === +v); Store.set('active', a); go('hole'); },
   step: v => { const a = active(); a.at = Math.max(0, Math.min(a.holes.length - 1, (a.at || 0) + +v)); Store.set('active', a); render(); scrollTo(0, 0); },
+  total: () => { setPref({ hideTotal: !prefs().hideTotal }); render(); },
   leave: () => { stopGps(); ui.trail = []; ui.view = 'home'; render(); scrollTo(0, 0); },
   score: v => editHole(h => { h.score = v === 'more' ? Math.max(10, (h.score || 0) + 1) : h.score === +v ? null : +v; }),
   putts: v => editHole(h => { h.putts = h.putts === +v ? null : +v; }), fir: v => editHole(h => { h.fir = h.fir === v ? null : v; }),
