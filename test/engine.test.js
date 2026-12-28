@@ -60,3 +60,16 @@ test('front, middle, back and hazards', () => {
   assert.ok(hz[0].reach > 194 && hz[0].carry < 210);
   assert.ok(!g.holes[2].green.poly);
 });
+test('edges marked by hand give a front and back from either side', () => {
+  const g = { c: at(0, 300), f: at(0, 288), b: at(0, 314) }, r = d => [d.front, d.mid, d.back].map(Math.round);
+  assert.deepEqual(r(G.green(at(0, 0), g)), [288, 300, 314]);
+  assert.deepEqual(r(G.green(at(0, 600), g)), [286, 300, 312]);
+  assert.equal(G.green(at(0, 0), { c: g.c }).front, undefined);
+});
+test('a point set by hand finds the outline around it', () => {
+  const near = box(0, 300, 10).slice(0, 4).map(p => at(...p)), other = box(60, 300, 10).slice(0, 4).map(p => at(...p));
+  const poly = G.outline(at(4, 303), [other, near]);
+  assert.equal(poly, near); assert.equal(G.outline(at(30, 300), [other, near]), undefined);
+  const d = G.green(at(4, 0), { c: at(4, 303), poly });
+  assert.deepEqual([d.front, d.back].map(Math.round), [290, 310]);
+});

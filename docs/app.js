@@ -12,7 +12,7 @@ const fx = (n, d = 1, u = '') => n == null ? '–' : n.toFixed(d) + u;
 const pc = n => n == null ? '–' : n + '%';
 const TYPES = { full: '18 holes', front9: 'Front 9', back9: 'Back 9' };
 const CLUBS = ['Driver', '3 wood', '5 wood', 'Hybrid', '3 iron', '4 iron', '5 iron', '6 iron', '7 iron', '8 iron', '9 iron', 'PW', 'GW', 'SW', 'LW'];
-const VERSION = 9;
+const VERSION = 10;
 const HOSTED = window.top === window; // the live location and maps need the home-screen version
 
 const I = Object.fromEntries(Object.entries({
@@ -259,7 +259,7 @@ V.card = () => {
 V.settings = () => bar('Settings') + `<div class="pad stack" ><div class="card stack"><h2>Distances</h2><div class="seg">${[['yd', 'Yards'], ['m', 'Metres']].map(([v, t]) => `<button class="${prefs().unit === v ? 'on' : ''}" data-a="unit" data-v="${v}">${t}</button>`).join('')}</div></div>
   <div class="card stack"><h2>Your rounds</h2><p class="dim sm">${Store.synced() ? 'Saved privately with this page in your Claude account.' : 'Saved only on this phone. Make a backup now and then, because deleting the app deletes them.'}</p><button class="btn alt" data-a="backup">Make a backup</button><button class="btn alt" data-a="pickFile">Import a file</button><button class="btn alt" data-a="paste">Paste a backup</button><input type="file" id="file" accept=".json,application/json" hidden></div>
   ${HOSTED ? `<div class="card"><h2>GPS check</h2><p class="dim sm" id="gpscheck" style="margin:6px 0 12px">Shows where your phone thinks you are, so you can test it anywhere.</p><button class="btn alt" data-a="gpsCheck">Check GPS now</button></div>` : ''}
-  <p class="note">Import also takes the file from Export JSON in the desktop Linkslog. Rounds you already have are skipped.</p><p class="dim sm">Hole maps come from OpenStreetMap contributors. Aerial photos come from Esri and its imagery partners. The app downloads a course map when you start a round there. That, and opening aerial view, sends the course's position to those services. Your scores are not.</p><p class="dim sm">Version ${VERSION}</p></div>`;
+  <p class="note">Import also takes the file from Export JSON in the desktop Linkslog. Rounds you already have are skipped.</p><p class="dim sm">Hole maps and green outlines come from OpenStreetMap contributors. Aerial photos come from Esri and its imagery partners. The app downloads a course map when you start a round there. That, and opening aerial view, sends the course's position to those services. Your scores are not.</p><p class="dim sm">Version ${VERSION}</p></div>`;
 
 /* ---------- GPS ---------- */
 const gps = { pos: null, acc: null, watch: null, err: '' };
@@ -277,7 +277,15 @@ function stopGps() { if (gps.watch != null) navigator.geolocation.clearWatch(gps
 document.addEventListener('visibilitychange', () => { if (!document.hidden && gps.watch != null) navigator.wakeLock?.request('screen').then(l => { lock = l; }).catch(() => {}); });
 
 const here = () => { const a = active(); return a.holes[Math.min(a.at || 0, a.holes.length - 1)]; };
-const holeGeo = () => { const a = active(); return a && Store.get('geo-' + a.courseId)?.holes[here().n]; };
+// A green set by hand is one point. When a mapped outline surrounds that point, use it for the front and back.
+const outlines = id => [...(GREENS[id] || []), ...(Store.get('geo-' + id)?.greens || [])];
+function greenOf(id, n) {
+  const g = Store.get('geo-' + id)?.holes[n];
+  if (!g || g.green.poly || g.green.f) return g;
+  return { ...g, green: { ...g.green, poly: Geo.outline(g.green.c, outlines(id)) } };
+}
+const edged = g => !!(g.green.poly || (g.green.f && g.green.b));
+const holeGeo = () => { const a = active(); return a && greenOf(a.courseId, here().n); };
 // Distances always start from the player. Only the hole picture falls back to the tee,
 // because a picture that reached from home to the course would show nothing.
 const NEAR = 900;
@@ -313,7 +321,9 @@ function gpsStrip() {
   const gone = away();
   if (gone) return say(`You are ${far(gone)} away, too far for GPS.`);
   if (!g) return say('No green saved for this hole. GPS is on.');
-  return say(`Measured to the middle of the green${gps.acc > 15 ? `, ±${len(gps.acc)}` : ''}`);
+  const acc = gps.acc > 15 ? `, ±${len(gps.acc)}` : '';
+  if (!edged(g)) return say(`Middle of the green only${acc}`, '<button data-a="edges">Set front and back</button><button data-a="map">Map</button>');
+  return say(`Measured from where you stand${acc}`);
 }
 const put = (e, html) => { if (e.dataset.now !== html) { e.innerHTML = html; e.dataset.now = html; } }; // leave a button alone while it is being tapped
 function refreshGps() { const e = $('#gps'); if (e && ui.view === 'hole') { put(e, gpsStrip()); put($('#far'), gpsBig()); $('#cardyd').textContent = cardYards(); } if (ui.map) drawMap(); }
@@ -370,16 +380,16 @@ function drawMap() {
 // Placing greens by hand on an aerial photo, for courses OpenStreetMap has not mapped.
 const world = ([a, o], z) => { const n = 256 * 2 ** z; return [(o + 180) / 360 * n, (1 - Math.asinh(Math.tan(a * Math.PI / 180)) / Math.PI) / 2 * n]; };
 const unworld = ([x, y], z) => { const n = 256 * 2 ** z; return [Math.atan(Math.sinh(Math.PI * (1 - 2 * y / n))) * 180 / Math.PI, x / n * 360 - 180]; };
-async function placeGreens(id) {
+async function placeGreens(id, n) {
   const c = course(id), geo = Store.get('geo-' + id) || { holes: {} };
   let at = c.at || Object.values(geo.holes)[0]?.green.c;
   if (!at) { toast('Finding the course…'); at = await Geo.find(c).catch(() => null); }
   if (!at) at = await new Promise(r => navigator.geolocation.getCurrentPosition(p => r([p.coords.latitude, p.coords.longitude]), () => r(null), { timeout: 10000 }));
   if (!at) return toast('Could not find this course. Try again when you are there.');
-  const next = c.holes.findIndex(h => !geo.holes[h.n]);
+  const next = c.holes.findIndex(h => n ? h.n === +n : !geo.holes[h.n]);
   ui.map = { edit: true, id, at, z: 16, i: Math.max(0, next) };
   const e = document.createElement('div'); e.id = 'map'; document.body.append(e);
-  e.innerHTML = `<div class="tiles-layer"></div><div class="bar"><button class="icon" data-a="edDone" aria-label="Close">${I.close}</button><h2 class="grow"></h2><button class="chip" data-a="edZoom" data-v="-1" aria-label="Zoom out">−</button><button class="chip" data-a="edZoom" data-v="1" aria-label="Zoom in">+</button></div><div class="foot"><p class="ed-tip"></p><div class="row"><button class="btn alt" data-a="edStep" data-v="-1">Previous</button><button class="btn alt" data-a="edStep" data-v="1">Next</button></div><span style="font-size:13px;opacity:.8">Imagery: Esri, Maxar, Earthstar Geographics</span></div>`;
+  e.innerHTML = `<div class="tiles-layer"></div><div class="bar"><button class="icon" data-a="edDone" aria-label="Close">${I.close}</button><h2 class="grow"></h2><button class="chip" data-a="edZoom" data-v="-1" aria-label="Zoom out">−</button><button class="chip" data-a="edZoom" data-v="1" aria-label="Zoom in">+</button></div><div class="foot"><p class="ed-tip"></p><div class="seg" hidden></div><div class="row"><button class="btn alt" data-a="edStep" data-v="-1">Previous</button><button class="btn alt" data-a="edStep" data-v="1">Next</button></div><span style="font-size:13px;opacity:.8">Imagery: Esri, Maxar, Earthstar Geographics</span></div>`;
   const layer = e.firstChild; let from = null, moved = false;
   layer.onpointerdown = v => { layer.setPointerCapture(v.pointerId); from = { x: v.clientX, y: v.clientY, w: world(ui.map.at, ui.map.z) }; moved = false; };
   layer.onpointermove = v => { if (!from) return; const dx = v.clientX - from.x, dy = v.clientY - from.y; if (Math.hypot(dx, dy) > 8) moved = true; if (moved) { ui.map.at = unworld([from.w[0] - dx, from.w[1] - dy], ui.map.z); drawEditor(); } };
@@ -387,10 +397,28 @@ async function placeGreens(id) {
   layer.onpointerup = v => {
     if (!from) return; from = null; if (moved) return;
     const m = ui.map, w = world(m.at, m.z), h = c.holes[m.i], g = Store.get('geo-' + id) || { holes: {} };
-    g.holes[h.n] = { green: { c: unworld([w[0] + v.clientX - innerWidth / 2, w[1] + v.clientY - innerHeight / 2], m.z) }, mine: true };
-    Store.set('geo-' + id, g); if (m.i < c.holes.length - 1) m.i++; else toast('That is the last hole. Close to finish.'); drawEditor();
+    const p = unworld([w[0] + v.clientX - innerWidth / 2, w[1] + v.clientY - innerHeight / 2], m.z), was = g.holes[h.n];
+    // Moving the middle starts the green again, so old edges cannot belong to another green.
+    g.holes[h.n] = { ...was, green: m.step === 'c' ? { c: p } : { c: was.green.c, f: was.green.f, b: was.green.b, [m.step]: p }, mine: true };
+    Store.set('geo-' + id, g);
+    const now = greenOf(id, h.n);
+    if (edged(now)) { if (m.i < c.holes.length - 1) edGo(m.i + 1); else { toast('That is the last hole. Close to finish.'); drawEditor(); } } else edAim(now.green.f ? 'b' : 'f');
   };
+  edGo(ui.map.i);
+}
+// Which point the next tap sets: c is the middle, f the front edge, b the back edge.
+// Edges need a close view, so step in for them and back out for the next hole.
+function edAim(step) {
+  const m = ui.map, g = greenOf(m.id, course(m.id).holes[m.i].n);
+  m.step = step;
+  if (step !== 'c') { m.wide ??= m.z; m.z = 19; m.at = g.green.c; }
   drawEditor();
+}
+function edGo(i) {
+  const m = ui.map; m.i = i; if (m.wide) { m.z = m.wide; m.wide = null; }
+  const g = greenOf(m.id, course(m.id).holes[i].n);
+  if (g) m.at = g.green.c;
+  edAim(!g || edged(g) ? 'c' : g.green.f ? 'b' : 'f');
 }
 function drawEditor() {
   const m = ui.map, el = $('#map'), c = course(m.id), g = Store.get('geo-' + m.id) || { holes: {} }, W = innerWidth, H = innerHeight, w = world(m.at, m.z), x0 = w[0] - W / 2, y0 = w[1] - H / 2, layer = el.firstChild, keep = {};
@@ -402,11 +430,16 @@ function drawEditor() {
     i.style.transform = `translate(${Math.round(x * 256 - x0)}px,${Math.round(y * 256 - y0)}px)`;
   }
   Object.entries(keep).forEach(([k, i]) => { if (!want.has(k)) i.remove(); });
-  layer.querySelectorAll('b').forEach(b => b.remove());
+  layer.querySelectorAll('b,svg').forEach(b => b.remove());
+  layer.insertAdjacentHTML('beforeend', `<svg>${outlines(m.id).map(p => `<polygon points="${p.map(q => { const [x, y] = world(q, m.z); return `${(x - x0).toFixed(1)},${(y - y0).toFixed(1)}`; }).join(' ')}" fill="#ffffff22" stroke="#fff" stroke-width="1.5"/>`).join('')}</svg>`);
   Object.entries(g.holes).forEach(([n, h]) => { const p = world(h.green.c, m.z), b = document.createElement('b'); b.textContent = n; b.style.transform = `translate(${p[0] - x0 - 14}px,${p[1] - y0 - 14}px)`; layer.append(b); });
-  const h = c.holes[m.i];
+  const h = c.holes[m.i], set = greenOf(m.id, h.n), dot = (p, t) => { const [x, y] = world(p, m.z), b = document.createElement('b'); b.className = 'edge'; b.textContent = t; b.style.transform = `translate(${x - x0 - 14}px,${y - y0 - 14}px)`; layer.append(b); };
+  if (m.z > 17 && set?.green.f) dot(set.green.f, 'F');
+  if (m.z > 17 && set?.green.b) dot(set.green.b, 'B');
+  const seg = el.querySelector('.seg'); seg.hidden = !set || !!set.green.poly;
+  seg.innerHTML = [['c', 'Middle'], ['f', 'Front'], ['b', 'Back']].map(([v, t]) => `<button class="${m.step === v ? 'on' : ''}" data-a="edAim" data-v="${v}" aria-pressed="${m.step === v}">${t}</button>`).join('');
   el.querySelector('h2').textContent = `Green ${h.n}`;
-  el.querySelector('.ed-tip').textContent = `${g.holes[h.n] ? 'Saved. Tap again to move it.' : `Tap the middle of green ${h.n} (par ${h.par}).`} Drag to move the photo.`;
+  el.querySelector('.ed-tip').textContent = `${m.step === 'f' ? `Tap the front edge of green ${h.n}, the side you play from.` : m.step === 'b' ? `Tap the back edge of green ${h.n}.` : !set ? `Tap the middle of green ${h.n} (par ${h.par}).` : edged(set) ? 'Front, middle and back are saved. Tap a new middle to move it.' : 'Tap a new middle to move it.'} Drag to move the photo.`;
 }
 
 async function getMap(id) {
@@ -420,7 +453,7 @@ async function getMap(id) {
       if (p) geo = await Geo.fetchCourse(c, [p.coords.latitude, p.coords.longitude]);
     }
     const n = Object.keys(geo.holes).length;
-    if (!n) return toast('No map exists for this course yet. Place the greens on a photo instead.');
+    if (!n) { if (geo.greens?.length) Store.set('geo-' + id, { ...old, holes: old?.holes || {}, greens: geo.greens }); return toast('No hole map exists for this course yet. Place the greens on a photo instead.'); }
     Object.entries(old?.holes || {}).forEach(([k, v]) => { if (v.mine) geo.holes[k] = { ...geo.holes[k], green: v.green, mine: true }; });
     Store.set('geo-' + id, geo); render(); toast(`Map saved for ${n} hole${n > 1 ? 's' : ''}`);
   } catch (e) { console.warn(e); toast('The map server did not answer. Try again, or place the greens on a photo.'); }
@@ -530,10 +563,11 @@ const A = {
       out.textContent = `GPS works, accurate to about ${far(p.coords.accuracy)}.${n ? ` The nearest course in the app is ${n[0]}, ${far(n[1])} away.` : ''}`; setPref({ gps: true });
     }, e => { out.textContent = e.code === 1 ? 'Location is blocked. On your iPhone, open Settings, Privacy & Security, Location Services, Safari Websites, and choose While Using the App.' : 'No position yet. Go near a window or outside and try again.'; }, { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 });
   },
-  getMap, placeGreens, edDone: () => { ui.map = null; render(); }, edStep: v => { const n = course(ui.map.id).holes.length; ui.map.i = (ui.map.i + +v + n) % n; const g = Store.get('geo-' + ui.map.id)?.holes[ui.map.i + 1]; if (g) ui.map.at = g.green.c; drawEditor(); }, edZoom: v => { ui.map.z = Math.max(14, Math.min(19, ui.map.z + +v)); drawEditor(); },
+  getMap, placeGreens, edDone: () => { ui.map = null; render(); }, edStep: v => { const n = course(ui.map.id).holes.length; edGo((ui.map.i + +v + n) % n); }, edAim, edZoom: v => { ui.map.z = Math.max(14, Math.min(19, ui.map.z + +v)); drawEditor(); },
   gpsOn: () => { setPref({ gps: true }); startGps(); refreshGps(); }, map: openMap, closeMap, photo: () => { ui.map.photo = !ui.map.photo; setPref({ photo: ui.map.photo }); drawMap(); },
   greenHelp: () => sheet(`<h2>Set this green</h2><p class="dim">GPS measures from you to the green, so the app needs to know where the green is. You only do this once.</p><button class="btn" data-a="mapNow">Download course map</button><button class="btn alt" data-a="placeNow">Place greens on a photo</button><button class="btn alt" data-a="markGreen">Save where I am standing</button><button class="btn alt" data-a="closeSheet">Cancel</button>`),
   placeNow: () => { closeSheet(); placeGreens(active().courseId); },
+  edges: () => placeGreens(active().courseId, here().n),
   mapNow: () => { closeSheet(); getMap(active().courseId); },
   markGreen: () => { if (!gps.pos || gps.acc > 25) return toast('GPS is not accurate enough yet. Wait a moment.'); const a = active(), g = Store.get('geo-' + a.courseId) || { holes: {} }; g.holes[here().n] = { ...g.holes[here().n], green: { c: gps.pos }, mine: true }; Store.set('geo-' + a.courseId, g); closeSheet(); refreshGps(); toast('Green saved'); },
   shotStart: () => { ui.map.ball = gps.pos; drawMap(); toast('Walk to your ball, then save the shot'); },

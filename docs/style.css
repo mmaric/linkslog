@@ -127,6 +127,7 @@ select{background-image:linear-gradient(45deg,#0000 50%,var(--ink) 50%),linear-g
 #map .foot{position:absolute;inset:auto 0 0;padding:12px 14px calc(14px + env(safe-area-inset-bottom));display:grid;gap:8px;background:linear-gradient(#06200f00,#06200fd9 30%)}
 #map .foot .row{overflow-x:auto}#map .foot .chip{flex:none}
 #map .tiles-layer{position:absolute;inset:0;touch-action:none;user-select:none;-webkit-user-select:none}#map .tiles-layer img{position:absolute;pointer-events:none}
+#map .tiles-layer svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}#map .seg{color:var(--ink)}#map .tiles-layer .edge{border-radius:0}
 #map .tiles-layer b{position:absolute;width:28px;height:28px;border-radius:50%;background:var(--pick);color:var(--on-pick);display:grid;place-items:center;font-size:14px;line-height:1;pointer-events:none;border:2px solid #fff}
 
 /* sheet */

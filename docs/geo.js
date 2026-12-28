@@ -19,9 +19,14 @@ const Geo = (() => {
     return hit;
   };
 
+  // The mapped outline that a point on a green belongs to.
+  const outline = (p, polys) => polys.find(poly => inside(p, poly));
+
   // Front / middle / back of the green along the line from the player through its centre.
+  // Edges marked by hand win over an outline.
   function green(from, g) {
     const mid = g.c, m = dist(from, mid);
+    if (g.f && g.b) { const [front, back] = [dist(from, g.f), dist(from, g.b)].sort((a, b) => a - b); return { front, mid: m, back }; }
     if (!g.poly || m < 1) return { mid: m };
     const q = g.poly.map(p => xy(p, from)), c = xy(mid, from), u = [c[0] / m, c[1] / m], hits = [];
     q.forEach((a, i) => {
@@ -105,7 +110,7 @@ const Geo = (() => {
         fair: near(by.fairway, 25), tees: near(by.tee, 20),
       };
     }
-    return { holes, src: 'osm' };
+    return { holes, greens: by.green.map(x => x.pts).filter(p => p.length > 2), src: 'osm' };
   }
 
   const pause = ms => { const c = new AbortController(); setTimeout(() => c.abort(), ms); return c.signal; };
@@ -119,6 +124,6 @@ const Geo = (() => {
     const d = res.ok ? await res.json() : [];
     return d[0] ? [+d[0].lat, +d[0].lon] : null;
   }
-  return { xy, unxy, dist, centre, inside, green, hazards, parse, query, fetchCourse, find };
+  return { xy, unxy, dist, centre, inside, outline, green, hazards, parse, query, fetchCourse, find };
 })();
 if (typeof module !== 'undefined') module.exports = Geo;
