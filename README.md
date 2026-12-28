@@ -1,11 +1,13 @@
 # ⛳ Linkslog
 
+> **Archived.** This is the original desktop version, kept for reference. The current Linkslog is the iPhone app on the [`main` branch](https://github.com/mmaric/linkslog).
+
 A personal golf score and handicap tracker that runs locally in your browser. No accounts, no cloud, no subscriptions — your data stays on your machine.
 
 <p float="left">
-  <img src="https://raw.githubusercontent.com/mmaric/linkslog/main/screenshot-dashboard.png" width="32%" alt="Dashboard — handicap index with inline trend chart, recent rounds" />
-  <img src="https://raw.githubusercontent.com/mmaric/linkslog/main/screenshot-analytics.png" width="32%" alt="Analytics — handicap, score, GIR%, and putts trend charts" />
-  <img src="https://raw.githubusercontent.com/mmaric/linkslog/main/screenshot-history.png" width="32%" alt="History — master-detail round list with scorecard and stats" />
+  <img src="https://raw.githubusercontent.com/mmaric/linkslog/desktop-archive/screenshot-dashboard.png" width="32%" alt="Dashboard — handicap index with inline trend chart, recent rounds" />
+  <img src="https://raw.githubusercontent.com/mmaric/linkslog/desktop-archive/screenshot-analytics.png" width="32%" alt="Analytics — handicap, score, GIR%, and putts trend charts" />
+  <img src="https://raw.githubusercontent.com/mmaric/linkslog/desktop-archive/screenshot-history.png" width="32%" alt="History — master-detail round list with scorecard and stats" />
 </p>
 
 On desktop (≥768px) the app switches to a left sidebar and, in History, a master-detail split view. On mobile it's a single-column layout with a bottom nav bar.
@@ -42,7 +44,7 @@ data/        — auto-created on first run; holds rounds.json and courses.json
 **Requirements:** Node.js (any recent version)
 
 ```bash
-git clone https://github.com/mmaric/linkslog.git
+git clone -b desktop-archive https://github.com/mmaric/linkslog.git
 cd linkslog
 node server.js
 ```
