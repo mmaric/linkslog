@@ -1,4 +1,9 @@
-# ⛳ Linkslog
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="logo-dark.svg">
+    <img src="logo.svg" width="320" alt="Linkslog">
+  </picture>
+</h1>
 
 A personal golf scoring, handicap and GPS app for iPhone. No accounts, no social feed, no subscriptions. Your rounds stay on your phone.
 
